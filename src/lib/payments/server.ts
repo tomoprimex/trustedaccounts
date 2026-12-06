@@ -40,11 +40,25 @@ export async function getRequestUser(request: Request): Promise<User | null> {
   return data.user ?? null;
 }
 
+/**
+ * NEXT_PUBLIC_SITE_URL, unless it points at localhost while running in production
+ * (a dev value copied into the hosting settings), in which case it is ignored.
+ */
+export function configuredSiteUrl() {
+  const value = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "");
+  if (!value) return null;
+  if (process.env.NODE_ENV === "production" && /\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(value)) {
+    console.warn(`[site-url] Ignoring NEXT_PUBLIC_SITE_URL=${value} in production. Set it to https://www.trustedaccounts.tech in your hosting settings.`);
+    return null;
+  }
+  return value;
+}
+
 export function siteUrl(request?: Request) {
   // In development, send the gateway back to wherever the app is running (e.g. localhost),
   // not the production domain, which may be running different code.
   if (request && process.env.NODE_ENV !== "production") return new URL(request.url).origin;
-  const fromEnv = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "");
+  const fromEnv = configuredSiteUrl();
   if (fromEnv) return fromEnv;
   if (request) return new URL(request.url).origin;
   return "http://localhost:3000";

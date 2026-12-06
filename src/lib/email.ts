@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { accountTypeName, compactNumber, country, formatNaira, platformName } from "@/lib/listings";
+import { configuredSiteUrl } from "@/lib/payments/server";
 
 /* ------------------------------------------------------------------ */
 /* Transport (Resend REST API)                                         */
@@ -91,7 +92,8 @@ export interface ListingSummary {
   description?: string | null;
 }
 
-const site = () => (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/+$/, "");
+const site = () =>
+  configuredSiteUrl() ?? (process.env.NODE_ENV === "production" ? "https://www.trustedaccounts.tech" : "http://localhost:3000");
 
 const esc = (value: unknown) =>
   String(value ?? "")

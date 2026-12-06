@@ -2,13 +2,11 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { createClient } from "@/lib/supabase/client";
 import { AuthLayout } from "@/components/auth/auth-layout";
 import { Mail, ArrowLeft, ArrowRight, Loader2, CheckCircle } from "lucide-react";
 import Link from "next/link";
 
 export default function ForgotPasswordPage() {
-  const supabase = createClient();
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -19,12 +17,22 @@ export default function ForgotPasswordPage() {
     setIsLoading(true);
     setMessage("");
 
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
-    });
+    // Sent by our server through Resend (Supabase's built-in mailer was unreliable).
+    let error: string | null = null;
+    try {
+      const res = await fetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) error = json.error || "Something went wrong. Please try again.";
+    } catch {
+      error = "Network error. Check your connection and try again.";
+    }
 
     if (error) {
-      setMessage(error.message);
+      setMessage(error);
       setIsLoading(false);
     } else {
       setIsSuccess(true);
@@ -141,10 +149,10 @@ export default function ForgotPasswordPage() {
           >
             <h3 className="text-xl font-bold text-white mb-2">Email Sent!</h3>
             <p className="text-white/70">
-              We've sent a password reset link to <span className="text-white font-medium">{email}</span>
+              If an account exists for <span className="text-white font-medium">{email}</span>, we&apos;ve sent a password reset link to it.
             </p>
             <p className="text-white/60 text-sm mt-2">
-              Check your inbox and follow the instructions to reset your password.
+              The link expires in 1 hour. Check your spam folder if you don&apos;t see it within a few minutes.
             </p>
           </motion.div>
 

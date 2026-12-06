@@ -1,292 +1,178 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
-import { ArrowLeft, Check, X, Wallet, Building2, CreditCard, Search, Filter, Clock as ClockIcon } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
-import { getAllDeposits, updateDepositStatus } from "@/lib/supabase/queries";
+import { useEffect, useMemo, useState } from "react";
+import { AlertCircle, Check, Loader2, Wallet, X } from "lucide-react";
 import { AdminLayout } from "@/components/admin/admin-layout";
-import { useRouter } from "next/navigation";
+import { Empty, PageHeader, SearchField, SkeletonRows, Status, Tabs, button, naira, table, timeAgo, useToasts, type Tone } from "@/components/admin/ui";
+import { getAllDeposits, updateDepositStatus } from "@/lib/supabase/queries";
 
-const supabase = createClient();
+interface Deposit {
+  id: string;
+  amount_cents: number;
+  status: string;
+  payment_method?: string | null;
+  payment_reference?: string | null;
+  created_at: string;
+  profiles?: { email: string | null; full_name: string | null } | null;
+}
+
+const STATUS: Record<string, { label: string; tone: Tone }> = {
+  pending: { label: "Pending", tone: "amber" },
+  completed: { label: "Credited", tone: "green" },
+  failed: { label: "Failed", tone: "red" },
+};
+
+const METHOD: Record<string, string> = { paystack: "Paystack", card: "Card", ercas: "Ercaspay", transfer: "Bank transfer" };
+
+type TabId = "pending" | "completed" | "failed" | "all";
 
 export default function AdminDepositsPage() {
-  const router = useRouter();
-  const [deposits, setDeposits] = useState<any[]>([]);
+  const [deposits, setDeposits] = useState<Deposit[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'completed' | 'failed'>('all');
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState<TabId>("all");
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const { toast, toasts } = useToasts();
 
-  useEffect(() => {
-    loadDeposits();
-  }, []);
-
-  const loadDeposits = async () => {
+  async function load(initial = false) {
     try {
-      const data = await getAllDeposits();
+      const data = ((await getAllDeposits()) ?? []) as Deposit[];
       setDeposits(data);
-    } catch (error) {
-      console.error('Error loading deposits:', error);
+      setError("");
+      if (initial && data.some((d) => d.status === "pending")) setTab("pending");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load deposits");
     } finally {
       setLoading(false);
     }
-  };
+  }
 
-  const handleApprove = async (depositId: string) => {
+  useEffect(() => {
+    (async () => {
+      await load(true);
+    })();
+  }, []);
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: deposits.length };
+    for (const d of deposits) c[d.status] = (c[d.status] ?? 0) + 1;
+    return c;
+  }, [deposits]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return deposits.filter(
+      (d) =>
+        (tab === "all" || d.status === tab) &&
+        (!q || [d.profiles?.email, d.profiles?.full_name, d.payment_reference].some((v) => v?.toLowerCase().includes(q)))
+    );
+  }, [deposits, tab, query]);
+
+  async function decide(deposit: Deposit, status: "completed" | "failed") {
+    setBusy(deposit.id);
+    setConfirming(null);
     try {
-      await updateDepositStatus(depositId, 'completed');
-      await loadDeposits();
-    } catch (error) {
-      console.error('Error approving deposit:', error);
-      alert('Failed to approve deposit');
+      const res = await updateDepositStatus(deposit.id, status);
+      toast("success", status === "completed" ? (res.message as string) || `${naira(deposit.amount_cents)} credited to the wallet.` : "Deposit marked as failed.");
+      await load();
+    } catch (e) {
+      toast("error", e instanceof Error ? e.message : "Could not update deposit");
+    } finally {
+      setBusy(null);
     }
-  };
-
-  const handleReject = async (depositId: string) => {
-    try {
-      await updateDepositStatus(depositId, 'failed');
-      await loadDeposits();
-    } catch (error) {
-      console.error('Error rejecting deposit:', error);
-      alert('Failed to reject deposit');
-    }
-  };
-
-  const filteredDeposits = deposits.filter(deposit => {
-    const matchesSearch =
-      deposit.profiles?.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      deposit.payment_reference?.toLowerCase().includes(searchTerm.toLowerCase());
-
-    const matchesFilter =
-      filterStatus === 'all' ||
-      deposit.status === filterStatus;
-
-    return matchesSearch && matchesFilter;
-  });
-
-  const pendingCount = deposits.filter(d => d.status === 'pending').length;
-  const completedCount = deposits.filter(d => d.status === 'completed').length;
-  const failedCount = deposits.filter(d => d.status === 'failed').length;
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'pending':
-        return 'bg-amber-100 text-amber-700 dark:text-amber-400';
-      case 'completed':
-        return 'bg-green-100 text-green-700 dark:text-green-400';
-      case 'failed':
-        return 'bg-red-100 text-red-700 dark:text-red-400';
-      default:
-        return 'bg-slate-100 text-slate-700';
-    }
-  };
-
-  const getPaymentMethodIcon = (method: string) => {
-    switch (method) {
-      case 'card':
-        return <CreditCard size={16} className="text-green-600 dark:text-green-400" />;
-      case 'transfer':
-        return <Building2 size={16} className="text-blue-600 dark:text-blue-400" />;
-      default:
-        return <Wallet size={16} className="text-slate-600" />;
-    }
-  };
+  }
 
   return (
     <AdminLayout>
-      <div className="space-y-4">
-        {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="flex items-center justify-between"
-        >
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => router.push('/admin')}
-              className="p-2 bg-gradient-to-br from-blue-600 to-blue-600 rounded-lg"
-            >
-              <ArrowLeft size={16} className="text-white" />
-            </button>
-            <div className="p-2 bg-gradient-to-br from-blue-600 to-blue-600 rounded-lg">
-              <Wallet size={16} className="text-white" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold bg-gradient-to-r from-blue-600 to-blue-600 bg-clip-text text-transparent dark:from-blue-400">
-                Deposits
-              </h1>
-              <p className="text-sm text-slate-500">Manage wallet deposits</p>
-            </div>
-          </div>
-        </motion.div>
+      <PageHeader title="Deposits" description="Wallet top-ups. Card payments are credited automatically; confirm anything still pending." />
 
-        {/* Stats */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 }}
-          className="grid grid-cols-1 md:grid-cols-3 gap-4"
-        >
-          <div className="relative">
-            <div className="absolute inset-0 bg-gradient-to-br from-amber-600/10 to-amber-600/10 rounded-xl blur-md" />
-            <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-amber-600/20 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-slate-600">Pending</p>
-                  <p className="text-2xl font-bold text-slate-900">{pendingCount}</p>
-                </div>
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center">
-                  <ClockIcon size={20} className="text-white" />
-                </div>
-              </div>
-            </div>
-          </div>
+      <Tabs<TabId>
+        label="Deposit status"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: "pending", label: "Pending", count: counts.pending ?? 0, attention: true },
+          { id: "completed", label: "Credited", count: counts.completed ?? 0 },
+          { id: "failed", label: "Failed", count: counts.failed ?? 0 },
+          { id: "all", label: "All", count: counts.all },
+        ]}
+      />
 
-          <div className="relative">
-            <div className="absolute inset-0 bg-gradient-to-br from-green-600/10 to-green-600/10 rounded-xl blur-md" />
-            <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-green-600/20 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-slate-600">Completed</p>
-                  <p className="text-2xl font-bold text-slate-900">{completedCount}</p>
-                </div>
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-green-500 to-green-600 flex items-center justify-center">
-                  <Check size={20} className="text-white" />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="relative">
-            <div className="absolute inset-0 bg-gradient-to-br from-red-600/10 to-red-600/10 rounded-xl blur-md" />
-            <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-red-600/20 shadow-sm">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-slate-600">Failed</p>
-                  <p className="text-2xl font-bold text-slate-900">{failedCount}</p>
-                </div>
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-red-500 to-red-600 flex items-center justify-center">
-                  <X size={20} className="text-white" />
-                </div>
-              </div>
-            </div>
-          </div>
-        </motion.div>
-
-        {/* Search and Filter */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="flex gap-3"
-        >
-          <div className="relative flex-1">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search by email or reference..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-white/80 backdrop-blur border-2 border-blue-600/20 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
-            />
-          </div>
-          <select
-            value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value as any)}
-            className="px-4 py-2 bg-white/80 backdrop-blur border-2 border-blue-600/20 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
-          >
-            <option value="all">All Status</option>
-            <option value="pending">Pending</option>
-            <option value="completed">Completed</option>
-            <option value="failed">Failed</option>
-          </select>
-        </motion.div>
-
-        {/* Deposits List */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
-          className="space-y-3"
-        >
-          {loading ? (
-            <div className="text-center py-8">
-              <div className="inline-block w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
-            </div>
-          ) : filteredDeposits.length === 0 ? (
-            <div className="relative">
-              <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md dark:to-blue-600/10" />
-              <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-8 border-2 border-blue-600/20 shadow-sm text-center">
-                <Wallet size={48} className="mx-auto mb-4 text-slate-300" />
-                <p className="text-slate-600">No deposits found</p>
-              </div>
-            </div>
-          ) : (
-            filteredDeposits.map((deposit, index) => (
-              <motion.div
-                key={deposit.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2 + index * 0.05 }}
-                className="relative"
-              >
-                <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md dark:to-blue-600/10" />
-                <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-blue-600/20 shadow-sm">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-2">
-                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(deposit.status)}`}>
-                          {deposit.status.charAt(0).toUpperCase() + deposit.status.slice(1)}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {getPaymentMethodIcon(deposit.payment_method)}
-                          <span className="text-xs text-slate-600 capitalize">
-                            {deposit.payment_method}
-                          </span>
-                        </div>
-                      </div>
-
-                      <p className="text-sm font-medium text-slate-900 mb-1">
-                        {deposit.profiles?.email || 'Unknown User'}
-                      </p>
-
-                      <div className="flex items-center gap-4 text-xs text-slate-600">
-                        <span>Amount: ₦{(deposit.amount_cents / 100).toLocaleString()}</span>
-                        <span>Ref: {deposit.payment_reference}</span>
-                      </div>
-
-                      <p className="text-xs text-slate-500 mt-1">
-                        {new Date(deposit.created_at).toLocaleString()}
-                      </p>
-                    </div>
-
-                    {deposit.status === 'pending' && (
-                      <div className="flex gap-2">
-                        <motion.button
-                          whileHover={{ scale: 1.05 }}
-                          whileTap={{ scale: 0.95 }}
-                          onClick={() => handleApprove(deposit.id)}
-                          className="p-2 bg-gradient-to-br from-green-500 to-green-600 rounded-lg"
-                        >
-                          <Check size={16} className="text-white" />
-                        </motion.button>
-                        <motion.button
-                          whileHover={{ scale: 1.05 }}
-                          whileTap={{ scale: 0.95 }}
-                          onClick={() => handleReject(deposit.id)}
-                          className="p-2 bg-gradient-to-br from-red-500 to-red-600 rounded-lg"
-                        >
-                          <X size={16} className="text-white" />
-                        </motion.button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </motion.div>
-            ))
-          )}
-        </motion.div>
+      <div className="py-4">
+        <SearchField value={query} onChange={setQuery} placeholder="Search email, name or reference" className="sm:max-w-md" />
       </div>
+
+      {loading ? (
+        <SkeletonRows />
+      ) : error ? (
+        <Empty icon={<AlertCircle size={28} />} title="Couldn't load deposits" text={error} action={<button className={button.secondary} onClick={() => load()}>Try again</button>} />
+      ) : visible.length === 0 ? (
+        <Empty icon={<Wallet size={28} />} title={tab === "pending" && !query ? "No deposits waiting" : "No deposits found"} />
+      ) : (
+        <div className={table.wrap}>
+          <table className={table.table}>
+            <thead>
+              <tr>
+                <th className={table.th}>Customer</th>
+                <th className={`${table.th} text-right`}>Amount</th>
+                <th className={table.th}>Payment</th>
+                <th className={table.th}>Reference</th>
+                <th className={table.th}>Status</th>
+                <th className={`${table.th} text-right`}>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((d) => {
+                const s = STATUS[d.status] ?? { label: d.status, tone: "gray" as Tone };
+                return (
+                  <tr key={d.id} className={table.tr}>
+                    <td className={table.td}>
+                      <p className="truncate font-medium text-slate-800">{d.profiles?.full_name || "Unknown"}</p>
+                      <p className="truncate text-xs text-slate-500">{d.profiles?.email || "No email"}</p>
+                    </td>
+                    <td className={`${table.td} text-right font-bold tabular-nums text-slate-900`}>{naira(d.amount_cents)}</td>
+                    <td className={table.td}>
+                      <p className="text-slate-700">{METHOD[d.payment_method ?? ""] ?? (d.payment_method || "—")}</p>
+                      <p className="text-xs text-slate-400">{timeAgo(d.created_at)}</p>
+                    </td>
+                    <td className={table.td}>
+                      <code className="block max-w-[200px] truncate font-mono text-xs text-slate-500" title={d.payment_reference ?? ""}>
+                        {d.payment_reference || "—"}
+                      </code>
+                    </td>
+                    <td className={table.td}>
+                      <Status tone={s.tone}>{s.label}</Status>
+                    </td>
+                    <td className={`${table.td} text-right`}>
+                      {d.status === "pending" && (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            className={button.approve}
+                            disabled={busy === d.id}
+                            onClick={() => (confirming === d.id ? decide(d, "completed") : setConfirming(d.id))}
+                            onBlur={() => setConfirming((c) => (c === d.id ? null : c))}
+                          >
+                            {busy === d.id ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                            {confirming === d.id ? `Credit ${naira(d.amount_cents)}?` : "Confirm"}
+                          </button>
+                          <button className={button.reject} disabled={busy === d.id} onClick={() => decide(d, "failed")}>
+                            <X size={13} /> Reject
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {toasts}
     </AdminLayout>
   );
 }

@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Flame,
   Loader2,
   Lock,
   MailCheck,
@@ -370,7 +371,7 @@ function ListingCard({ listing: l, index, focused, onBuy }: { listing: MarketLis
             {l.verified && <BadgeCheck size={17} className="shrink-0 text-blue-600" aria-label="Verified" />}
             {l.is_hot && (
               <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-rose-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white shadow-sm shadow-orange-500/30">
-                <span aria-hidden>🔥</span> Hot
+                <Flame size={11} strokeWidth={2.6} aria-hidden /> Hot
               </span>
             )}
           </div>

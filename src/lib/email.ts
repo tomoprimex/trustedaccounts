@@ -234,3 +234,18 @@ export function listingRejectedEmail(listing: ListingSummary, sellerName: string
     text: `Hi ${sellerName},\n\nWe weren't able to approve your listing.${reason ? `\nReason: ${reason}` : ""}\n\n${detailsText(listing)}\n\nYou can fix the issue and submit it again, or reply to this email.`,
   };
 }
+
+/** To a user who asked to reset their password. The link signs them in once and opens /reset-password. */
+export function passwordResetEmail(name: string, resetUrl: string) {
+  return {
+    subject: "Reset your TrustedAccounts password",
+    html: layout({
+      preheader: "Use this link to choose a new password. It expires in 1 hour.",
+      eyebrow: "Password reset",
+      title: "Choose a new password",
+      body: `<p style="margin:0">Hi ${esc(name)}, we received a request to reset the password for your TrustedAccounts account. Click the button below to choose a new one. The link works once and expires in 1 hour.</p><p style="margin:14px 0 0;font-size:13px;color:#64748b">If you didn't ask for this, you can ignore this email. Your password won't change.</p>`,
+      cta: { href: resetUrl, label: "Reset password" },
+    }),
+    text: `Hi ${name},\n\nWe received a request to reset your TrustedAccounts password. Open this link to choose a new one (it works once and expires in 1 hour):\n\n${resetUrl}\n\nIf you didn't ask for this, ignore this email. Your password won't change.`,
+  };
+}

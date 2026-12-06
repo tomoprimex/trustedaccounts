@@ -1,295 +1,185 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
+import { useEffect, useMemo, useState } from "react";
+import { AlertCircle, Check, Inbox, Loader2, X } from "lucide-react";
 import { AdminLayout } from "@/components/admin/admin-layout";
+import { Empty, PageHeader, SearchField, SkeletonRows, Status, Tabs, button, naira, table, timeAgo, useToasts, type Tone } from "@/components/admin/ui";
+import { PlatformLogo } from "@/components/platform-logo";
 import { getOrders, updateOrderStatus } from "@/lib/supabase/queries";
-import { Check, X, Clock, CreditCard, Building2, Search, Filter } from "lucide-react";
+import { platformName } from "@/lib/listings";
 
-const statusConfig = {
-  completed: { label: "Completed", color: "bg-gradient-to-r from-blue-600 to-blue-600 text-white" },
-  pending: { label: "Pending", color: "bg-gradient-to-r from-amber-400 to-yellow-500 text-white" },
-  processing: { label: "Processing", color: "bg-gradient-to-r from-blue-600 to-blue-700 text-white" },
-  failed: { label: "Failed", color: "bg-gradient-to-r from-red-400 to-red-500 text-white" },
-  refunded: { label: "Refunded", color: "bg-gradient-to-r from-slate-400 to-slate-500 text-white" },
+interface Order {
+  id: string;
+  order_number: string;
+  amount_cents: number;
+  status: string;
+  payment_method?: string | null;
+  payment_reference?: string | null;
+  notes?: string | null;
+  created_at: string;
+  customer?: { full_name: string | null; email: string | null } | null;
+  account?: { platform: string; username: string } | null;
+}
+
+const STATUS: Record<string, { label: string; tone: Tone }> = {
+  pending: { label: "Pending", tone: "amber" },
+  processing: { label: "Processing", tone: "blue" },
+  completed: { label: "Completed", tone: "green" },
+  failed: { label: "Failed", tone: "red" },
+  refunded: { label: "Refunded to wallet", tone: "gray" },
 };
 
+const METHOD: Record<string, string> = { wallet: "Wallet", paystack: "Paystack", card: "Card", ercas: "Ercaspay", transfer: "Bank transfer" };
+
+type TabId = "pending" | "completed" | "failed" | "refunded" | "all";
+
 export default function AdminOrdersPage() {
-  const [orders, setOrders] = useState<any[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filterStatus, setFilterStatus] = useState<string>('all');
-  const [searchTerm, setSearchTerm] = useState('');
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState<TabId>("all");
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const { toast, toasts } = useToasts();
 
-  useEffect(() => {
-    loadOrders();
-  }, [filterStatus, searchTerm]);
-
-  const loadOrders = async () => {
+  async function load(initial = false) {
     try {
-      const data = await getOrders({
-        status: filterStatus,
-        search: searchTerm,
-        limit: 100,
-      });
-      setOrders(data || []);
-    } catch (error) {
-      console.error('Error loading orders:', error);
+      const data = ((await getOrders({ limit: 300 })) ?? []) as Order[];
+      setOrders(data);
+      setError("");
+      if (initial && data.some((o) => o.status === "pending")) setTab("pending");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load orders");
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleApprove = async (orderId: string) => {
-    try {
-      const result = await updateOrderStatus(orderId, 'completed');
-      alert(result.message || 'Order approved: the customer can now see the login details.');
-      loadOrders();
-    } catch (error) {
-      console.error('Error approving order:', error);
-      alert(error instanceof Error ? error.message : 'Failed to approve order');
-    }
-  };
-
-  const handleReject = async (orderId: string) => {
-    try {
-      await updateOrderStatus(orderId, 'failed');
-      alert('Order rejected');
-      loadOrders();
-    } catch (error) {
-      console.error('Error rejecting order:', error);
-      alert(error instanceof Error ? error.message : 'Failed to reject order');
-    }
-  };
-
-  if (loading) {
-    return (
-      <AdminLayout>
-        <div className="flex items-center justify-center min-h-screen">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-        </div>
-      </AdminLayout>
-    );
   }
 
-  const pendingOrders = orders.filter(order => order.status === 'pending');
-  const otherOrders = orders.filter(order => order.status !== 'pending');
+  useEffect(() => {
+    (async () => {
+      await load(true);
+    })();
+  }, []);
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: orders.length };
+    for (const o of orders) c[o.status] = (c[o.status] ?? 0) + 1;
+    return c;
+  }, [orders]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return orders.filter(
+      (o) =>
+        (tab === "all" || o.status === tab) &&
+        (!q || [o.order_number, o.customer?.full_name, o.customer?.email, o.account?.username, o.payment_reference].some((v) => v?.toLowerCase().includes(q)))
+    );
+  }, [orders, tab, query]);
+
+  async function decide(order: Order, status: "completed" | "failed") {
+    setBusy(order.id);
+    try {
+      const result = await updateOrderStatus(order.id, status);
+      toast("success", status === "completed" ? result.message || "Order approved. The customer can now see the login details." : "Order rejected.");
+      await load();
+    } catch (e) {
+      toast("error", e instanceof Error ? e.message : "Could not update order");
+    } finally {
+      setBusy(null);
+    }
+  }
 
   return (
     <AdminLayout>
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="p-6"
-      >
-        {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8"
-        >
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-gradient-to-br from-blue-600 to-blue-600 rounded-xl">
-              <Clock size={20} className="text-white" />
-            </div>
-            <div>
-              <h1 className="text-4xl font-bold bg-gradient-to-r from-blue-600 to-blue-600 bg-clip-text text-transparent">
-                Orders Management
-              </h1>
-              <p className="text-slate-500 text-lg">Manage and approve orders</p>
-            </div>
-          </div>
-        </motion.div>
+      <PageHeader title="Orders" description="Every purchase on the marketplace. Approve card or transfer payments that need a manual check." />
 
-        {/* Stats */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          <div className="bg-gradient-to-br from-amber-50 to-yellow-50 rounded-2xl p-6 border border-amber-200">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-2 bg-amber-500 rounded-xl">
-                <Clock size={20} className="text-white" />
-              </div>
-              <span className="text-sm font-medium text-amber-800">Pending Approval</span>
-            </div>
-            <p className="text-3xl font-bold text-amber-900">{pendingOrders.length}</p>
-          </div>
-          <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-2xl p-6 border border-blue-200">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-2 bg-blue-500 rounded-xl">
-                <Check size={20} className="text-white" />
-              </div>
-              <span className="text-sm font-medium text-blue-800">Completed</span>
-            </div>
-            <p className="text-3xl font-bold text-blue-900">{otherOrders.filter(o => o.status === 'completed').length}</p>
-          </div>
-          <div className="bg-gradient-to-br from-slate-50 to-gray-50 rounded-2xl p-6 border border-slate-200">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-2 bg-slate-500 rounded-xl">
-                <Filter size={20} className="text-white" />
-              </div>
-              <span className="text-sm font-medium text-slate-800">Total Orders</span>
-            </div>
-            <p className="text-3xl font-bold text-slate-900">{orders.length}</p>
-          </div>
-        </div>
+      <Tabs<TabId>
+        label="Order status"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: "pending", label: "Pending", count: counts.pending ?? 0, attention: true },
+          { id: "completed", label: "Completed", count: counts.completed ?? 0 },
+          { id: "failed", label: "Failed", count: counts.failed ?? 0 },
+          { id: "refunded", label: "Refunded", count: counts.refunded ?? 0 },
+          { id: "all", label: "All", count: counts.all },
+        ]}
+      />
 
-        {/* Search and Filter */}
-        <div className="flex gap-4 mb-6">
-          <div className="relative flex-1">
-            <Search size={20} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search orders..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-3 bg-white/50 backdrop-blur border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-            />
-          </div>
-          <select
-            value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value)}
-            className="px-4 py-3 bg-white/50 backdrop-blur border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-          >
-            <option value="all">All Status</option>
-            <option value="pending">Pending</option>
-            <option value="completed">Completed</option>
-            <option value="processing">Processing</option>
-            <option value="failed">Failed</option>
-          </select>
-        </div>
+      <div className="py-4">
+        <SearchField value={query} onChange={setQuery} placeholder="Search order number, customer, account or reference" className="sm:max-w-md" />
+      </div>
 
-        {/* Pending Orders Section */}
-        {pendingOrders.length > 0 && (
-          <div className="mb-8">
-            <h2 className="text-xl font-bold text-slate-800 mb-4 flex items-center gap-2">
-              <Clock size={20} className="text-amber-500" />
-              Pending Approval ({pendingOrders.length})
-            </h2>
-            <div className="space-y-4">
-              {pendingOrders.map((order) => (
-                <motion.div
-                  key={order.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="bg-gradient-to-br from-amber-50 to-yellow-50 rounded-2xl p-6 border border-amber-200"
-                >
-                  <div className="flex items-start justify-between mb-4">
-                    <div>
-                      <h3 className="font-bold text-slate-800">{order.order_number}</h3>
-                      <p className="text-sm text-slate-600">
-                        {order.customer?.full_name || 'Unknown'} • {order.customer?.email || 'No email'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {order.payment_method === 'transfer' ? (
-                        <div className="flex items-center gap-1 px-3 py-1 bg-blue-100 rounded-full">
-                          <Building2 size={14} className="text-blue-600" />
-                          <span className="text-xs font-medium text-blue-800">Bank Transfer</span>
+      {loading ? (
+        <SkeletonRows />
+      ) : error ? (
+        <Empty icon={<AlertCircle size={28} />} title="Couldn't load orders" text={error} action={<button className={button.secondary} onClick={() => load()}>Try again</button>} />
+      ) : visible.length === 0 ? (
+        <Empty icon={<Inbox size={28} />} title={tab === "pending" && !query ? "No orders waiting for approval" : "No orders found"} text={query ? "Try a different search." : undefined} />
+      ) : (
+        <div className={table.wrap}>
+          <table className={table.table}>
+            <thead>
+              <tr>
+                <th className={table.th}>Account</th>
+                <th className={table.th}>Customer</th>
+                <th className={`${table.th} text-right`}>Amount</th>
+                <th className={table.th}>Payment</th>
+                <th className={table.th}>Status</th>
+                <th className={`${table.th} text-right`}>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((o) => {
+                const s = STATUS[o.status] ?? { label: o.status, tone: "gray" as Tone };
+                return (
+                  <tr key={o.id} className={table.tr}>
+                    <td className={table.td}>
+                      <div className="flex items-center gap-3">
+                        <PlatformLogo platform={o.account?.platform} size="sm" />
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-slate-900">{o.account ? `@${o.account.username}` : "Account removed"}</p>
+                          <p className="truncate text-xs text-slate-500">
+                            {o.account ? platformName(o.account.platform) : "—"} · {o.order_number}
+                          </p>
                         </div>
-                      ) : (
-                        <div className="flex items-center gap-1 px-3 py-1 bg-green-100 rounded-full">
-                          <CreditCard size={14} className="text-green-600" />
-                          <span className="text-xs font-medium text-green-800">Paystack</span>
+                      </div>
+                    </td>
+                    <td className={table.td}>
+                      <p className="truncate font-medium text-slate-800">{o.customer?.full_name || "Unknown"}</p>
+                      <p className="truncate text-xs text-slate-500">{o.customer?.email || "No email"}</p>
+                    </td>
+                    <td className={`${table.td} text-right font-bold tabular-nums text-slate-900`}>{naira(o.amount_cents)}</td>
+                    <td className={table.td}>
+                      <p className="text-slate-700">{METHOD[o.payment_method ?? ""] ?? (o.payment_method || "—")}</p>
+                      <p className="text-xs text-slate-400">{timeAgo(o.created_at)}</p>
+                    </td>
+                    <td className={table.td}>
+                      <Status tone={s.tone}>{s.label}</Status>
+                      {o.notes && <p className="mt-0.5 max-w-[220px] truncate text-xs text-slate-400" title={o.notes}>{o.notes}</p>}
+                    </td>
+                    <td className={`${table.td} text-right`}>
+                      {o.status === "pending" && (
+                        <div className="inline-flex items-center gap-1">
+                          <button className={button.approve} disabled={busy === o.id} onClick={() => decide(o, "completed")}>
+                            {busy === o.id ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Approve
+                          </button>
+                          <button className={button.reject} disabled={busy === o.id} onClick={() => decide(o, "failed")}>
+                            <X size={13} /> Reject
+                          </button>
                         </div>
                       )}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4 mb-4">
-                    <div>
-                      <p className="text-xs text-slate-500">Amount</p>
-                      <p className="font-bold text-slate-800">₦{(order.amount_cents / 100).toLocaleString()}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-slate-500">Date</p>
-                      <p className="font-medium text-slate-800">{new Date(order.created_at).toLocaleDateString()}</p>
-                    </div>
-                  </div>
-
-                  {order.payment_reference && (
-                    <div className="mb-4">
-                      <p className="text-xs text-slate-500 mb-1">Transfer Reference</p>
-                      <p className="text-sm bg-white rounded-lg p-2 text-slate-800">{order.payment_reference}</p>
-                    </div>
-                  )}
-
-                  <div className="flex gap-3">
-                    <button
-                      onClick={() => handleApprove(order.id)}
-                      className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-gradient-to-r from-green-600 to-green-700 text-white rounded-xl font-medium hover:from-green-700 hover:to-green-800 transition-all"
-                    >
-                      <Check size={16} />
-                      Approve
-                    </button>
-                    <button
-                      onClick={() => handleReject(order.id)}
-                      className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-gradient-to-r from-red-500 to-red-600 text-white rounded-xl font-medium hover:from-red-600 hover:to-red-700 transition-all"
-                    >
-                      <X size={16} />
-                      Reject
-                    </button>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Other Orders */}
-        <div>
-          <h2 className="text-xl font-bold text-slate-800 mb-4">
-            All Orders ({otherOrders.length})
-          </h2>
-          <div className="bg-white/70 backdrop-blur-xl rounded-2xl border border-slate-200 overflow-hidden">
-            {otherOrders.length === 0 ? (
-              <div className="p-8 text-center text-slate-500">
-                No orders found
-              </div>
-            ) : (
-              <table className="w-full">
-                <thead className="bg-slate-50">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-600">Order #</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-600">Customer</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-600">Amount</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-600">Method</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-600">Status</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-slate-600">Date</th>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {otherOrders.map((order) => (
-                    <tr key={order.id} className="border-t border-slate-100">
-                      <td className="px-6 py-4 text-sm font-medium text-slate-800">{order.order_number}</td>
-                      <td className="px-6 py-4 text-sm text-slate-600">{order.customer?.full_name || 'Unknown'}</td>
-                      <td className="px-6 py-4 text-sm font-medium text-slate-800">₦{(order.amount_cents / 100).toLocaleString()}</td>
-                      <td className="px-6 py-4">
-                        {order.payment_method === 'transfer' ? (
-                          <div className="flex items-center gap-1">
-                            <Building2 size={14} className="text-blue-600" />
-                            <span className="text-xs text-slate-600">Transfer</span>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-1">
-                            <CreditCard size={14} className="text-green-600" />
-                            <span className="text-xs text-slate-600">Paystack</span>
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusConfig[order.status as keyof typeof statusConfig]?.color}`}>
-                          {statusConfig[order.status as keyof typeof statusConfig]?.label || order.status}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-sm text-slate-600">{new Date(order.created_at).toLocaleDateString()}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      </motion.div>
+      )}
+      {toasts}
     </AdminLayout>
   );
 }

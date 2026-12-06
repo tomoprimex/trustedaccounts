@@ -7,7 +7,9 @@ export const PLATFORMS = [
   { id: "youtube", name: "YouTube" },
   { id: "twitter", name: "X (Twitter)" },
   { id: "linkedin", name: "LinkedIn" },
-  { id: "whatsapp", name: "WhatsApp" },
+  { id: "reddit", name: "Reddit" },
+  { id: "hotmail", name: "Hotmail / Outlook" },
+  { id: "discord", name: "Discord" },
 ] as const;
 
 export type PlatformId = (typeof PLATFORMS)[number]["id"];
@@ -20,19 +22,23 @@ export const ACCOUNT_TYPES = [
 ] as const;
 
 export const COUNTRIES = [
-  { id: "ng", name: "Nigeria", flag: "🇳🇬" },
-  { id: "us", name: "United States", flag: "🇺🇸" },
-  { id: "uk", name: "United Kingdom", flag: "🇬🇧" },
-  { id: "ca", name: "Canada", flag: "🇨🇦" },
-  { id: "au", name: "Australia", flag: "🇦🇺" },
-  { id: "de", name: "Germany", flag: "🇩🇪" },
-  { id: "fr", name: "France", flag: "🇫🇷" },
+  { id: "ng", name: "Nigeria" },
+  { id: "us", name: "United States" },
+  { id: "uk", name: "United Kingdom" },
+  { id: "ca", name: "Canada" },
+  { id: "au", name: "Australia" },
+  { id: "de", name: "Germany" },
+  { id: "fr", name: "France" },
 ] as const;
 
 export const LISTING_STATUSES = ["pending", "available", "reserved", "sold", "removed"] as const;
 export type ListingStatus = (typeof LISTING_STATUSES)[number];
 
-export const platformName = (id?: string | null) => PLATFORMS.find((p) => p.id === id)?.name ?? (id || "Account");
+// Older listings may still use platforms that are no longer offered for new listings.
+const LEGACY_PLATFORM_NAMES: Record<string, string> = { whatsapp: "WhatsApp" };
+
+export const platformName = (id?: string | null) =>
+  PLATFORMS.find((p) => p.id === id)?.name ?? (id && LEGACY_PLATFORM_NAMES[id]) ?? (id || "Account");
 export const accountTypeName = (id?: string | null) => ACCOUNT_TYPES.find((t) => t.id === id)?.name ?? null;
 export const country = (id?: string | null) => COUNTRIES.find((c) => c.id === id) ?? null;
 

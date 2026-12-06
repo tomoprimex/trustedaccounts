@@ -5,18 +5,11 @@ import { motion } from "framer-motion";
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout";
 import { getPurchasedAccounts } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/client";
+import { PlatformLogo } from "@/components/platform-logo";
 import { Eye, EyeOff, Copy, Key, Package, Sparkles } from "lucide-react";
 
 const supabase = createClient();
 
-const platformIcons: Record<string, string> = {
-  facebook: "📘",
-  instagram: "📷",
-  youtube: "📺",
-  tiktok: "🎵",
-  twitter: "🐦",
-  linkedin: "💼",
-};
 
 export default function AccountsPage() {
   const [purchases, setPurchases] = useState<any[]>([]);
@@ -113,9 +106,7 @@ export default function AccountsPage() {
                   <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-2.5 border border-slate-200 shadow-sm">
                     {/* Card Header */}
                     <div className="flex items-center gap-2 mb-2">
-                      <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-blue-600 flex items-center justify-center text-sm flex-shrink-0">
-                        {platformIcons[account.platform] || "🌐"}
-                      </div>
+                      <PlatformLogo platform={account.platform} size="sm" />
                       <div className="flex-1 min-w-0">
                         <h3 className="text-[11px] font-bold text-slate-900 truncate">{account.username}</h3>
                         <p className="text-[11px] text-slate-500 truncate">{account.email}</p>

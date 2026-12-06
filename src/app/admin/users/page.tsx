@@ -1,172 +1,127 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
+import { useEffect, useMemo, useState } from "react";
+import { AlertCircle, ShieldCheck, Users } from "lucide-react";
 import { AdminLayout } from "@/components/admin/admin-layout";
-import { Users, Search, Shield, Mail, Calendar, UserCircle, Sparkles } from "lucide-react";
+import { Empty, PageHeader, SearchField, SkeletonRows, Tabs, naira, shortDate, table } from "@/components/admin/ui";
 import { getUsers } from "@/lib/supabase/queries";
 
-const roleConfig = {
-  admin: { label: "Admin", color: "bg-gradient-to-r from-blue-600 to-blue-600 text-white", icon: Shield },
-  seller: { label: "Seller", color: "bg-gradient-to-r from-blue-600 to-blue-600 text-white", icon: UserCircle },
-  customer: { label: "Customer", color: "bg-gradient-to-r from-ink-800 to-blue-600 text-white", icon: UserCircle },
-};
+interface Profile {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  phone?: string | null;
+  role: string | null;
+  wallet_balance_cents?: number | null;
+  created_at: string;
+}
 
-export default function UsersPage() {
-  const [users, setUsers] = useState<any[]>([]);
+type TabId = "all" | "customer" | "seller" | "admin";
+
+export default function AdminUsersPage() {
+  const [users, setUsers] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState("");
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<TabId>("all");
 
   useEffect(() => {
-    async function loadUsers() {
+    (async () => {
       try {
-        const data = await getUsers({ limit: 100 });
-        setUsers(data || []);
-      } catch (error) {
-        console.error('Error loading users:', error);
+        setUsers(((await getUsers({ limit: 1000 })) ?? []) as Profile[]);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not load users");
       } finally {
         setLoading(false);
       }
-    }
-    loadUsers();
+    })();
   }, []);
 
-  const filteredUsers = users.filter(user =>
-    user.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    user.email?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: users.length };
+    for (const u of users) c[u.role || "customer"] = (c[u.role || "customer"] ?? 0) + 1;
+    return c;
+  }, [users]);
 
-  if (loading) {
-    return (
-      <AdminLayout>
-        <div className="flex items-center justify-center min-h-screen">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-        </div>
-      </AdminLayout>
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return users.filter(
+      (u) => (tab === "all" || (u.role || "customer") === tab) && (!q || [u.full_name, u.email, u.phone].some((v) => v?.toLowerCase().includes(q)))
     );
-  }
+  }, [users, query, tab]);
 
   return (
     <AdminLayout>
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="p-6"
-      >
-        {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="mb-8"
-        >
-          <div className="flex items-center gap-3 mb-2">
-            <div className="p-2 bg-gradient-to-br from-blue-800 to-indigo-900 rounded-xl">
-              <Users size={20} className="text-white" />
-            </div>
-            <h1 className="text-4xl font-bold bg-gradient-to-r from-blue-600 to-blue-600 bg-clip-text text-transparent">
-              Users
-            </h1>
-          </div>
-          <p className="text-slate-500 text-lg">Manage all users and their roles</p>
-        </motion.div>
+      <PageHeader title="Users" description="Everyone with an account on TrustedAccounts." />
 
-        {/* Search Bar */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.1 }}
-          className="mb-6"
-        >
-          <div className="relative">
-            <div className="absolute inset-0 bg-gradient-to-br from-blue-800/20 to-indigo-900/20 rounded-2xl blur-xl" />
-            <div className="relative flex items-center gap-3 bg-white/70 backdrop-blur-xl rounded-2xl p-4 border border-slate-200 shadow-lg">
-              <Search size={20} className="text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search users by name or email..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="flex-1 bg-transparent border-none outline-none text-slate-800 placeholder:text-slate-400"
-              />
-            </div>
-          </div>
-        </motion.div>
+      <Tabs<TabId>
+        label="Role"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: "all", label: "All", count: counts.all },
+          { id: "customer", label: "Customers", count: counts.customer ?? 0 },
+          { id: "seller", label: "Sellers", count: counts.seller ?? 0 },
+          { id: "admin", label: "Admins", count: counts.admin ?? 0 },
+        ]}
+      />
 
-        {/* Users Grid */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.2 }}
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-        >
-          {filteredUsers.map((user, index) => {
-            const RoleIcon = roleConfig[user.role as keyof typeof roleConfig]?.icon || UserCircle;
-            return (
-              <motion.div
-                key={user.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, delay: 0.3 + index * 0.05 }}
-                className="relative group"
-              >
-                <div className="absolute inset-0 bg-gradient-to-br from-blue-800/20 to-indigo-900/20 rounded-3xl blur-xl group-hover:blur-2xl transition-all duration-500" />
-                <div className="relative bg-white/70 backdrop-blur-xl rounded-3xl p-6 border border-slate-200 shadow-lg hover:shadow-2xl transition-all duration-300">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-600 to-blue-600 flex items-center justify-center text-white font-bold text-lg">
-                        {user.full_name?.charAt(0) || 'U'}
+      <div className="py-4">
+        <SearchField value={query} onChange={setQuery} placeholder="Search name, email or phone" className="sm:max-w-md" />
+      </div>
+
+      {loading ? (
+        <SkeletonRows />
+      ) : error ? (
+        <Empty icon={<AlertCircle size={28} />} title="Couldn't load users" text={error} />
+      ) : visible.length === 0 ? (
+        <Empty icon={<Users size={28} />} title="No users found" text={query ? "Try a different search." : undefined} />
+      ) : (
+        <div className={table.wrap}>
+          <table className={table.table}>
+            <thead>
+              <tr>
+                <th className={table.th}>Name</th>
+                <th className={table.th}>Role</th>
+                <th className={`${table.th} text-right`}>Wallet</th>
+                <th className={`${table.th} text-right`}>Joined</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((u) => {
+                const name = u.full_name?.trim() || u.email?.split("@")[0] || "Unknown";
+                return (
+                  <tr key={u.id} className={table.tr}>
+                    <td className={table.td}>
+                      <div className="flex items-center gap-3">
+                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-100 text-xs font-bold uppercase text-slate-600">{name.charAt(0)}</span>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-slate-900">{name}</p>
+                          <p className="truncate text-xs text-slate-500">
+                            {u.email || "No email"}
+                            {u.phone ? ` · ${u.phone}` : ""}
+                          </p>
+                        </div>
                       </div>
-                      <div>
-                        <h3 className="font-bold text-slate-800">{user.full_name || 'Unknown'}</h3>
-                        <p className="text-sm text-slate-500">{user.email}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3 mb-4">
-                    <div className="flex items-center gap-2 text-sm">
-                      <Mail size={16} className="text-slate-400" />
-                      <span className="text-slate-600">{user.email}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-sm">
-                      <Calendar size={16} className="text-slate-400" />
-                      <span className="text-slate-600">
-                        Joined {new Date(user.created_at).toLocaleDateString()}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <div className={`px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 ${roleConfig[user.role as keyof typeof roleConfig]?.color}`}>
-                      <RoleIcon size={14} />
-                      {roleConfig[user.role as keyof typeof roleConfig]?.label || 'Unknown'}
-                    </div>
-                    <div className="p-2 bg-blue-50 rounded-xl group-hover:bg-blue-100 transition-colors">
-                      <Sparkles size={16} className="text-blue-600" />
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
-            );
-          })}
-        </motion.div>
-
-        {filteredUsers.length === 0 && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="text-center py-12"
-          >
-            <div className="inline-flex p-4 bg-blue-50 rounded-full mb-4">
-              <Users size={48} className="text-blue-800" />
-            </div>
-            <p className="text-slate-500 text-lg">No users found</p>
-            <p className="text-slate-400 text-sm mt-2">Try adjusting your search criteria</p>
-          </motion.div>
-        )}
-      </motion.div>
+                    </td>
+                    <td className={table.td}>
+                      {u.role === "admin" ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600">
+                          <ShieldCheck size={14} /> Admin
+                        </span>
+                      ) : (
+                        <span className="text-xs font-medium capitalize text-slate-600">{u.role || "customer"}</span>
+                      )}
+                    </td>
+                    <td className={`${table.td} text-right tabular-nums text-slate-700`}>{naira(u.wallet_balance_cents)}</td>
+                    <td className={`${table.td} text-right text-xs text-slate-500`}>{shortDate(u.created_at)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </AdminLayout>
   );
 }

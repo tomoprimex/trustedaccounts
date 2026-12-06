@@ -4,129 +4,117 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Globe, Users, Settings, LogOut, Menu, X, Clock, Wallet, Store } from "lucide-react";
+import { ArrowUpRight, Globe, LayoutDashboard, LogOut, Menu, Receipt, Settings, Users, Wallet, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 const navigation = [
-  { name: "Dashboard", href: "/admin", icon: LayoutDashboard },
-  { name: "Websites", href: "/admin/websites", icon: Globe },
-  { name: "Users", href: "/admin/users", icon: Users },
-  { name: "Orders", href: "/admin/orders", icon: Clock },
+  { name: "Overview", href: "/admin", icon: LayoutDashboard },
+  { name: "Listings", href: "/admin/websites", icon: Globe },
+  { name: "Orders", href: "/admin/orders", icon: Receipt },
   { name: "Deposits", href: "/admin/deposits", icon: Wallet },
+  { name: "Users", href: "/admin/users", icon: Users },
   { name: "Settings", href: "/admin/settings", icon: Settings },
 ];
 
 export function AdminLayout({ children }: { children: React.ReactNode }) {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [open, setOpen] = useState(false);
   const pathname = usePathname();
-  const activeItem = navigation.find((item) => item.href === pathname);
 
   const logout = async () => {
+    await fetch("/api/admin/session", { method: "DELETE" }).catch(() => {});
     await createClient().auth.signOut();
-    window.location.href = "/login";
+    window.location.href = "/admin/login";
   };
+
+  const sidebar = (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center justify-between px-5 pb-6 pt-5">
+        <Link href="/admin" className="flex items-center gap-2.5">
+          <img src="/logo.png" alt="" className="h-7 w-7 object-contain" />
+          <span className="leading-tight">
+            <strong className="block text-sm font-extrabold tracking-tight text-slate-900">TrustedAccounts</strong>
+            <small className="block text-[11px] font-medium text-slate-400">Admin</small>
+          </span>
+        </Link>
+        <button onClick={() => setOpen(false)} className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:hidden" aria-label="Close menu">
+          <X size={18} />
+        </button>
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-3" aria-label="Admin">
+        <ul className="space-y-0.5">
+          {navigation.map((item) => {
+            const active = item.href === "/admin" ? pathname === "/admin" : pathname?.startsWith(item.href);
+            const Icon = item.icon;
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  onClick={() => setOpen(false)}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-semibold transition-colors ${
+                    active ? "bg-slate-100 text-slate-900" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+                  }`}
+                >
+                  <Icon size={17} strokeWidth={active ? 2.1 : 1.8} className={active ? "text-blue-600" : ""} />
+                  {item.name}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      <div className="space-y-0.5 border-t border-slate-200 px-3 py-3">
+        <Link href="/marketplace" className="flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-semibold text-slate-500 hover:bg-slate-50 hover:text-slate-900">
+          <ArrowUpRight size={17} strokeWidth={1.8} /> View marketplace
+        </Link>
+        <button onClick={logout} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-semibold text-slate-500 hover:bg-slate-50 hover:text-slate-900">
+          <LogOut size={17} strokeWidth={1.8} /> Sign out
+        </button>
+        <div className="flex items-center justify-between px-3 pt-2">
+          <span className="text-[11px] font-medium text-slate-400">Theme</span>
+          <ThemeToggle />
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-canvas">
+      {/* Desktop sidebar */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 border-r border-slate-200 bg-white lg:block">{sidebar}</aside>
+
+      {/* Mobile drawer */}
       <AnimatePresence>
-        {sidebarOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setSidebarOpen(false)}
-            className="fixed inset-0 z-40 bg-ink-950/60 backdrop-blur-sm lg:hidden"
-          />
+        {open && (
+          <>
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setOpen(false)} className="fixed inset-0 z-40 bg-slate-950/40 lg:hidden" />
+            <motion.aside
+              initial={{ x: "-100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "-100%" }}
+              transition={{ type: "spring", damping: 32, stiffness: 320 }}
+              className="fixed inset-y-0 left-0 z-50 w-[min(84vw,260px)] bg-white shadow-xl lg:hidden"
+            >
+              {sidebar}
+            </motion.aside>
+          </>
         )}
       </AnimatePresence>
 
-      <aside
-        className={`fixed left-0 top-0 z-50 h-full w-[min(86vw,288px)] bg-[#0a2342] text-white transition-transform duration-300 ease-in-out lg:translate-x-0 ${
-          sidebarOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
-      >
-        <div className="flex h-full flex-col">
-          <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-            <Link href="/admin" className="flex items-center gap-3">
-              <span className="grid h-10 w-10 place-items-center overflow-hidden rounded-xl bg-glass">
-                <img src="/logo.png" alt="" className="h-8 w-8 object-contain" />
-              </span>
-              <span>
-                <strong className="block text-base font-extrabold tracking-tight">TrustedAccounts</strong>
-                <small className="block text-[11px] font-medium text-white/60">Admin console</small>
-              </span>
-            </Link>
-            <button onClick={() => setSidebarOpen(false)} className="rounded-lg p-1.5 text-white/70 hover:bg-glass/10 lg:hidden" aria-label="Close menu">
-              <X size={20} />
-            </button>
-          </div>
-
-          <nav className="flex-1 overflow-y-auto px-3 py-5" aria-label="Admin">
-            <ul className="space-y-1">
-              {navigation.map((item) => {
-                const isActive = pathname === item.href;
-                const Icon = item.icon;
-                return (
-                  <li key={item.name}>
-                    <Link
-                      href={item.href}
-                      onClick={() => setSidebarOpen(false)}
-                      aria-current={isActive ? "page" : undefined}
-                      className={`relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold transition-colors ${
-                        isActive ? "bg-glass/10 text-white" : "text-white/65 hover:bg-glass/10 hover:text-white"
-                      }`}
-                    >
-                      {isActive && (
-                        <motion.span
-                          layoutId="admin-active-rail"
-                          className="absolute left-0 top-2 h-[calc(100%-16px)] w-[3px] rounded-full bg-blue-400"
-                        />
-                      )}
-                      <Icon size={18} strokeWidth={1.75} />
-                      {item.name}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
-
-          <div className="space-y-1 border-t border-white/10 px-3 py-4">
-            <Link href="/marketplace" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold text-white/65 hover:bg-glass/10 hover:text-white">
-              <Store size={18} strokeWidth={1.75} /> View marketplace
-            </Link>
-            <button
-              onClick={logout}
-              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold text-white/65 transition-colors hover:bg-glass/10 hover:text-white"
-            >
-              <LogOut size={18} strokeWidth={1.75} /> Log out
-            </button>
-          </div>
-        </div>
-      </aside>
-
-      <div className="flex min-h-screen flex-col lg:ml-72">
-        <header className="sticky top-0 z-30 border-b border-slate-200 bg-canvas/85 px-3 py-3 backdrop-blur-xl sm:px-5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setSidebarOpen(true)}
-                className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 lg:hidden"
-                aria-label="Open menu"
-              >
-                <Menu size={18} />
-              </button>
-              <h1 className="text-base font-extrabold tracking-tight text-slate-900">{activeItem?.name ?? "Admin"}</h1>
-            </div>
-            <div className="flex items-center gap-2">
-              <ThemeToggle />
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-blue-100 text-xs font-bold text-blue-700">A</span>
-            </div>
-          </div>
+      <div className="lg:pl-60">
+        {/* Mobile top bar */}
+        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-slate-200 bg-canvas/90 px-4 py-3 backdrop-blur lg:hidden">
+          <button onClick={() => setOpen(true)} className="-ml-1 rounded-md p-1.5 text-slate-600 hover:bg-slate-100" aria-label="Open menu">
+            <Menu size={20} />
+          </button>
+          <img src="/logo.png" alt="" className="h-6 w-6 object-contain" />
+          <span className="text-sm font-extrabold tracking-tight text-slate-900">Admin</span>
         </header>
 
-        <main className="flex-1 px-3 py-5 sm:px-5 sm:py-7">{children}</main>
+        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-10">{children}</main>
       </div>
     </div>
   );

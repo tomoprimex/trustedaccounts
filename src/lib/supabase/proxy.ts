@@ -1,7 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, NextRequest } from "next/server";
 
-const PROTECTED = ["/dashboard", "/admin"];
+import { ADMIN_COOKIE, verifyAdminToken } from "@/lib/admin-session";
+
+const PROTECTED = ["/dashboard"];
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -43,13 +45,28 @@ export async function updateSession(request: NextRequest) {
     return redirect;
   };
 
-  if (!user && PROTECTED.some((p) => path === p || path.startsWith(`${p}/`))) {
-    return redirectTo("/login");
+  const isAdminArea = path === "/admin" || path.startsWith("/admin/");
+
+  if (isAdminArea) {
+    const isAdminLogin = path === "/admin/login";
+    // Admin console: Supabase sign-in + admin role + a fresh admin session (password re-entered at /admin/login).
+    let allowed = false;
+    if (user) {
+      const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
+      allowed = profile?.role === "admin" && (await verifyAdminToken(request.cookies.get(ADMIN_COOKIE)?.value, user.id));
+    }
+    if (isAdminLogin) {
+      if (allowed) return redirectTo("/admin");
+    } else if (!allowed) {
+      return redirectTo("/admin/login");
+    }
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   }
 
-  if (user && (path === "/admin" || path.startsWith("/admin/"))) {
-    const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
-    if (profile?.role !== "admin") return redirectTo("/dashboard");
+  if (!user && PROTECTED.some((p) => path === p || path.startsWith(`${p}/`))) {
+    return redirectTo("/login");
   }
 
   return response;

@@ -6,8 +6,10 @@ import { ArrowRight, Check, ChevronRight, Clock3, LockKeyhole, ShieldCheck, Shop
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
+import { PlatformLogo } from "@/components/platform-logo";
+import { PLATFORMS, platformName } from "@/lib/listings";
 
-const platforms = ["Instagram", "YouTube", "TikTok", "Facebook", "Twitter", "LinkedIn"];
+const platforms = PLATFORMS.map((p) => p.id);
 
 export function Hero() {
   return (
@@ -70,10 +72,10 @@ export function Hero() {
       <div className="relative border-y border-slate-200/80 bg-white/55">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-7 gap-y-3 px-5 py-5 lg:px-8">
           <span className="mr-2 text-[11px] font-bold uppercase tracking-[.12em] text-slate-400">Find your platform</span>
-          {platforms.map((platform, index) => (
+          {platforms.map((platform) => (
             <span key={platform} className="inline-flex items-center gap-2 text-xs font-extrabold text-slate-500">
-              <i className="text-base not-italic text-blue-600">{["◎", "▶", "♪", "f", "𝕏", "in"][index]}</i>
-              {platform}
+              <PlatformLogo platform={platform} size="xs" />
+              {platformName(platform)}
             </span>
           ))}
         </div>
@@ -178,7 +180,7 @@ function LoginForm({ compact = false }: { compact?: boolean }) {
         </form>
         <div className={`text-center ${!compact ? 'mt-4' : 'mt-3'}`}>
           <p className="text-[11px] text-slate-500">
-            Don't have an account?{" "}
+            Don&apos;t have an account?{" "}
             <Link href="/signup" className="font-bold text-blue-600 hover:underline">
               Sign up
             </Link>

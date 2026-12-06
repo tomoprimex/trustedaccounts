@@ -2,28 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import {
-  AlertCircle,
-  BadgeCheck,
-  Check,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  Flame,
-  Inbox,
-  Loader2,
-  Mail,
-  MapPin,
-  Pencil,
-  Plus,
-  Search,
-  Trash2,
-  X,
-  XCircle,
-} from "lucide-react";
+import { AlertCircle, BadgeCheck, Check, Eye, EyeOff, Flame, Inbox, Loader2, Mail, MapPin, Pencil, Plus, Trash2, X } from "lucide-react";
 import { AdminLayout } from "@/components/admin/admin-layout";
+import { Empty, PageHeader, SearchField, SkeletonRows, Status, Tabs, button, timeAgo, useToasts, type Tone } from "@/components/admin/ui";
 import { PlatformLogo } from "@/components/platform-logo";
-import { createClient } from "@/lib/supabase/client";
+import { AdminApiError, adminApi } from "@/lib/admin-api";
 import {
   ACCOUNT_TYPES,
   COUNTRIES,
@@ -63,39 +46,20 @@ interface Listing {
   seller?: { full_name: string | null; email: string | null } | null;
 }
 
-class ApiError extends Error {
-  constructor(message: string, public field?: string) {
-    super(message);
-  }
-}
+const ApiError = AdminApiError;
 
-const supabase = createClient();
-
-async function api<T = Record<string, unknown>>(method: string, body?: unknown, query = ""): Promise<T> {
-  const { data } = await supabase.auth.getSession();
-  const res = await fetch(`/api/admin/listings${query}`, {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-      ...(data.session ? { Authorization: `Bearer ${data.session.access_token}` } : {}),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || !json.success) throw new ApiError(json.error || `Request failed (${res.status})`, json.field);
-  return json as T;
-}
+const api = <T = Record<string, unknown>,>(method: string, body?: unknown, query = "") => adminApi<T>(`listings${query}`, { method, body });
 
 /* ------------------------------------------------------------------ */
 /* Presentation helpers                                                */
 /* ------------------------------------------------------------------ */
 
-const STATUS: Record<ListingStatus, { label: string; dot: string; chip: string }> = {
-  pending: { label: "Pending review", dot: "bg-amber-500", chip: "bg-amber-50 text-amber-700 ring-amber-200" },
-  available: { label: "Live", dot: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
-  reserved: { label: "Reserved", dot: "bg-sky-500", chip: "bg-sky-50 text-sky-700 ring-sky-200" },
-  sold: { label: "Sold", dot: "bg-slate-500", chip: "bg-slate-100 text-slate-700 ring-slate-200" },
-  removed: { label: "Removed", dot: "bg-rose-500", chip: "bg-rose-50 text-rose-700 ring-rose-200" },
+const STATUS: Record<ListingStatus, { label: string; tone: Tone }> = {
+  pending: { label: "Pending review", tone: "amber" },
+  available: { label: "Live", tone: "green" },
+  reserved: { label: "Reserved", tone: "blue" },
+  sold: { label: "Sold", tone: "gray" },
+  removed: { label: "Removed", tone: "red" },
 };
 
 const TABS: { id: ListingStatus | "all"; label: string }[] = [
@@ -109,27 +73,12 @@ const TABS: { id: ListingStatus | "all"; label: string }[] = [
 
 function StatusBadge({ status }: { status: ListingStatus }) {
   const s = STATUS[status] ?? STATUS.pending;
-  return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ${s.chip}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
-      {s.label}
-    </span>
-  );
+  return <Status tone={s.tone}>{s.label}</Status>;
 }
-
-const timeAgo = (iso: string) => {
-  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (mins < 60) return `${Math.max(mins, 1)}m ago`;
-  if (mins < 60 * 24) return `${Math.round(mins / 60)}h ago`;
-  if (mins < 60 * 24 * 30) return `${Math.round(mins / 1440)}d ago`;
-  return new Date(iso).toLocaleDateString();
-};
 
 /* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
-
-type Toast = { id: number; tone: "success" | "error"; text: string };
 
 export default function AdminListingsPage() {
   const [listings, setListings] = useState<Listing[]>([]);
@@ -143,13 +92,7 @@ export default function AdminListingsPage() {
   const [deleting, setDeleting] = useState<Listing | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
-  const [toasts, setToasts] = useState<Toast[]>([]);
-
-  const toast = useCallback((tone: Toast["tone"], text: string) => {
-    const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, tone, text }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000);
-  }, []);
+  const { toast, toasts } = useToasts();
 
   const load = useCallback(async (applyUrl = false) => {
     try {
@@ -258,63 +201,27 @@ export default function AdminListingsPage() {
 
   return (
     <AdminLayout>
-      <div className="mx-auto max-w-6xl">
-        {/* Header */}
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2 className="app-page-title">Account listings</h2>
-            <p className="app-page-subtitle mt-1">Review seller submissions and manage what buyers can see on the marketplace.</p>
-          </div>
-          <button
-            onClick={() => setEditing("new")}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/30 transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/30"
-          >
-            <Plus size={16} /> New listing
-          </button>
-        </div>
+      <div>
+        <PageHeader
+          title="Listings"
+          description="Review seller submissions and manage what buyers see on the marketplace."
+          actions={
+            <button onClick={() => setEditing("new")} className={button.primary}>
+              <Plus size={16} /> New listing
+            </button>
+          }
+        />
 
-        {/* Tabs */}
-        <div className="-mx-3 mb-4 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:px-0">
-          <div role="tablist" aria-label="Listing status" className="inline-flex min-w-full gap-1 rounded-xl border border-slate-200 bg-white p-1 sm:min-w-0">
-            {TABS.map((t) => {
-              const active = tab === t.id;
-              const n = counts[t.id] ?? 0;
-              return (
-                <button
-                  key={t.id}
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setTab(t.id)}
-                  className={`inline-flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                    active ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  }`}
-                >
-                  {t.label}
-                  <span
-                    className={`min-w-[20px] rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                      active ? "bg-glass/20 text-white" : t.id === "pending" && n > 0 ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-500"
-                    }`}
-                  >
-                    {n}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <Tabs<ListingStatus | "all">
+          label="Listing status"
+          value={tab}
+          onChange={setTab}
+          tabs={TABS.map((t) => ({ id: t.id, label: t.label, count: counts[t.id] ?? 0, attention: t.id === "pending" }))}
+        />
 
         {/* Toolbar */}
-        <div className="mb-4 flex flex-col gap-2 sm:flex-row">
-          <label className="relative flex-1">
-            <span className="sr-only">Search listings</span>
-            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by username, login email or seller"
-              className="app-input w-full pl-9 pr-3"
-            />
-          </label>
+        <div className="flex flex-col gap-2 py-4 sm:flex-row">
+          <SearchField value={query} onChange={setQuery} placeholder="Search by username, login email or seller" className="flex-1 sm:max-w-md" />
           <select value={platform} onChange={(e) => setPlatform(e.target.value)} className="app-input px-3 sm:w-48" aria-label="Filter by platform">
             <option value="all">All platforms</option>
             {PLATFORMS.map((p) => (
@@ -326,8 +233,8 @@ export default function AdminListingsPage() {
         </div>
 
         {/* List */}
-        <section className="app-surface overflow-hidden">
-          <div className="hidden grid-cols-[minmax(0,1.6fr)_minmax(0,1.3fr)_110px_140px_284px] gap-4 border-b border-slate-200 bg-slate-50/70 px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500 xl:grid">
+        <section>
+          <div className="hidden grid-cols-[minmax(0,1.6fr)_minmax(0,1.3fr)_110px_130px_250px] gap-4 border-b border-slate-200 pb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 xl:grid">
             <span>Account</span>
             <span>Details · seller</span>
             <span>Price</span>
@@ -336,38 +243,24 @@ export default function AdminListingsPage() {
           </div>
 
           {loading ? (
-            <ul className="divide-y divide-slate-100">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <li key={i} className="flex items-center gap-4 px-5 py-4">
-                  <div className="h-11 w-11 animate-pulse rounded-xl bg-slate-100" />
-                  <div className="flex-1 space-y-2">
-                    <div className="h-3 w-1/3 animate-pulse rounded bg-slate-100" />
-                    <div className="h-3 w-1/4 animate-pulse rounded bg-slate-100" />
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <SkeletonRows />
           ) : loadError ? (
-            <div className="flex flex-col items-center gap-3 px-6 py-14 text-center">
-              <AlertCircle className="text-rose-500" size={28} />
-              <p className="text-sm font-semibold text-slate-800">Couldn&apos;t load listings</p>
-              <p className="max-w-md text-xs text-slate-500">{loadError}</p>
-              <button onClick={() => load()} className="mt-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                Try again
-              </button>
-            </div>
+            <Empty
+              icon={<AlertCircle size={28} />}
+              title="Couldn't load listings"
+              text={loadError}
+              action={
+                <button onClick={() => load()} className={button.secondary}>
+                  Try again
+                </button>
+              }
+            />
           ) : visible.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
-              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-slate-100 text-slate-400">
-                <Inbox size={22} />
-              </span>
-              <p className="mt-1 text-sm font-semibold text-slate-800">
-                {tab === "pending" && !query ? "You're all caught up" : "No listings here"}
-              </p>
-              <p className="text-xs text-slate-500">
-                {tab === "pending" && !query ? "New seller submissions will show up here for review." : "Try another tab, platform or search."}
-              </p>
-            </div>
+            <Empty
+              icon={<Inbox size={28} />}
+              title={tab === "pending" && !query ? "You're all caught up" : "No listings here"}
+              text={tab === "pending" && !query ? "New seller submissions will show up here for review." : "Try another tab, platform or search."}
+            />
           ) : (
             <ul className="divide-y divide-slate-100">
               {visible.map((l) => (
@@ -437,30 +330,7 @@ export default function AdminListingsPage() {
         )}
       </AnimatePresence>
 
-      {/* Toasts */}
-      <div aria-live="polite" className="pointer-events-none fixed bottom-4 right-4 z-[80] flex w-[min(92vw,380px)] flex-col gap-2">
-        <AnimatePresence>
-          {toasts.map((t) => (
-            <motion.div
-              key={t.id}
-              initial={{ opacity: 0, y: 12, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8 }}
-              className="pointer-events-auto flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-sm shadow-xl"
-            >
-              {t.tone === "success" ? (
-                <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-emerald-600" />
-              ) : (
-                <XCircle size={18} className="mt-0.5 shrink-0 text-rose-600" />
-              )}
-              <p className="flex-1 text-slate-700">{t.text}</p>
-              <button onClick={() => setToasts((all) => all.filter((x) => x.id !== t.id))} className="text-slate-400 hover:text-slate-600" aria-label="Dismiss">
-                <X size={15} />
-              </button>
-            </motion.div>
-          ))}
-        </AnimatePresence>
-      </div>
+      {toasts}
     </AdminLayout>
   );
 }
@@ -490,18 +360,18 @@ function ListingRow({
   const type = accountTypeName(l.account_type);
   return (
     <li
-      className={`grid grid-cols-1 gap-3 px-4 py-4 transition-colors sm:px-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1.3fr)_110px_140px_284px] xl:items-center xl:gap-4 ${
-        highlighted ? "bg-blue-50/70" : "hover:bg-slate-50/60"
+      className={`grid grid-cols-1 gap-3 py-4 transition-colors xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1.3fr)_110px_130px_250px] xl:items-center xl:gap-4 ${
+        highlighted ? "-mx-3 bg-blue-50/70 px-3" : ""
       }`}
     >
       {/* Account */}
       <div className="flex min-w-0 items-center gap-3">
-        <PlatformLogo platform={l.platform} />
+        <PlatformLogo platform={l.platform} size="sm" />
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <p className="truncate text-sm font-semibold text-slate-900">@{l.username}</p>
             {l.verified && <BadgeCheck size={15} className="shrink-0 text-blue-600" aria-label="Verified" />}
-            {l.is_hot && <span title="Marked HOT" aria-label="HOT">🔥</span>}
+            {l.is_hot && <Flame size={14} className="shrink-0 text-orange-500" aria-label="Marked HOT" />}
           </div>
           <p className="truncate text-xs text-slate-500">
             {platformName(l.platform)} · {l.email}
@@ -535,31 +405,23 @@ function ListingRow({
       </div>
 
       {/* Actions */}
-      <div className="flex items-center gap-2 xl:justify-end">
+      <div className="flex items-center gap-1 xl:justify-end">
         {l.status === "pending" && (
           <>
-            <button
-              onClick={onApprove}
-              disabled={busy}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60 xl:flex-none"
-            >
-              {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+            <button onClick={onApprove} disabled={busy} className={button.approve}>
+              {busy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
               Approve
             </button>
-            <button
-              onClick={onReject}
-              disabled={busy}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-60 xl:flex-none"
-            >
-              <X size={14} />
+            <button onClick={onReject} disabled={busy} className={button.reject}>
+              <X size={13} />
               Reject
             </button>
           </>
         )}
-        <button onClick={onEdit} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900" aria-label={`Edit @${l.username}`} title="Edit">
-          <Pencil size={14} />
+        <button onClick={onEdit} className={button.ghost} aria-label={`Edit @${l.username}`} title="Edit">
+          <Pencil size={14} /> Edit
         </button>
-        <button onClick={onDelete} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600" aria-label={`Delete @${l.username}`} title="Delete">
+        <button onClick={onDelete} className={`${button.ghost} hover:!bg-rose-50 hover:!text-rose-600`} aria-label={`Delete @${l.username}`} title="Delete">
           <Trash2 size={14} />
         </button>
       </div>
@@ -678,7 +540,7 @@ function ListingEditor({
 
           <Section title="Listing" hint="What buyers see on the marketplace.">
             <Field label="Platform" error={fieldError("platform")}>
-              <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
+              <div className="flex flex-wrap gap-1.5">
                 {PLATFORMS.map((p) => {
                   const active = form.platform === p.id;
                   return (
@@ -688,12 +550,12 @@ function ListingEditor({
                       onClick={() => set("platform", p.id)}
                       title={p.name}
                       aria-pressed={active}
-                      className={`flex flex-col items-center gap-1 rounded-xl border p-2 transition ${
-                        active ? "border-blue-500 bg-blue-50 ring-2 ring-blue-500/20" : "border-slate-200 hover:border-slate-300"
+                      className={`inline-flex items-center gap-2 rounded-full py-1 pl-1 pr-3 text-xs font-semibold transition ${
+                        active ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900"
                       }`}
                     >
-                      <PlatformLogo platform={p.id} size="sm" />
-                      <span className="w-full truncate text-center text-[10px] font-medium text-slate-600">{p.name.split(" ")[0]}</span>
+                      <PlatformLogo platform={p.id} size="xs" className="!rounded-full !shadow-none !ring-0" />
+                      {p.name.split(" ")[0]}
                     </button>
                   );
                 })}
@@ -747,9 +609,9 @@ function ListingEditor({
               </p>
             )}
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Toggle checked={form.verified} onChange={(v) => set("verified", v)} label="Verified account" hint="Shows a blue check" icon={<BadgeCheck size={16} className="text-blue-600" />} />
-              <Toggle checked={form.is_hot} onChange={(v) => set("is_hot", v)} label="Mark as HOT" hint="Adds the 🔥 HOT badge" icon={<Flame size={16} className="text-orange-500" />} />
+            <div className="divide-y divide-slate-100 border-y border-slate-100">
+              <Toggle checked={form.verified} onChange={(v) => set("verified", v)} label="Verified account" hint="Shows a blue check next to the listing" icon={<BadgeCheck size={16} className="text-blue-600" />} />
+              <Toggle checked={form.is_hot} onChange={(v) => set("is_hot", v)} label="Mark as HOT" hint="Adds a HOT badge and highlights the listing" icon={<Flame size={16} className="text-orange-500" />} />
             </div>
 
             <Field label="Description" optional>
@@ -795,16 +657,11 @@ function ListingEditor({
           </Section>
         </form>
 
-        <footer className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50/60 px-5 py-4">
-          <button type="button" onClick={onClose} disabled={saving} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+        <footer className="flex items-center justify-end gap-2 border-t border-slate-200 px-5 py-4">
+          <button type="button" onClick={onClose} disabled={saving} className={button.secondary}>
             Cancel
           </button>
-          <button
-            type="submit"
-            form="listing-form"
-            disabled={saving}
-            className="inline-flex min-w-[130px] items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/30 hover:bg-blue-700 disabled:opacity-60"
-          >
+          <button type="submit" form="listing-form" disabled={saving} className={`${button.primary} min-w-[130px]`}>
             {saving && <Loader2 size={15} className="animate-spin" />}
             {isNew ? "Create listing" : "Save changes"}
           </button>
@@ -849,9 +706,9 @@ function Toggle({ checked, onChange, label, hint, icon }: { checked: boolean; on
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={`flex items-center gap-3 rounded-xl border p-3 text-left transition ${checked ? "border-blue-300 bg-blue-50/60" : "border-slate-200 hover:border-slate-300"}`}
+      className="flex w-full items-center gap-3 py-3 text-left"
     >
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white ring-1 ring-slate-200">{icon}</span>
+      <span className="shrink-0">{icon}</span>
       <span className="min-w-0 flex-1">
         <span className="block text-xs font-semibold text-slate-800">{label}</span>
         <span className="block text-[11px] text-slate-500">{hint}</span>

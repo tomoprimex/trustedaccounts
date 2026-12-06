@@ -1,217 +1,162 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
+import { useEffect, useState } from "react";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, LogOut } from "lucide-react";
 import { AdminLayout } from "@/components/admin/admin-layout";
-import { Save, Globe, Mail, Settings, Sparkles, Shield, Bell, Palette } from "lucide-react";
+import { PageHeader, Status, button } from "@/components/admin/ui";
+import { adminApi } from "@/lib/admin-api";
+import { createClient } from "@/lib/supabase/client";
+
+interface EmailSettings {
+  configured: boolean;
+  from: string | null;
+  recipients: string[];
+  recipientsFromEnv: boolean;
+}
 
 export default function AdminSettingsPage() {
-  const [loading, setLoading] = useState(false);
-  const [settings, setSettings] = useState({
-    siteName: "TrustedAccounts",
-    siteDescription: "Buy and sell verified account credentials securely",
-    contactEmail: "trustedlistings@hotmail.com",
-    maintenanceMode: false,
-    enableNotifications: true,
-    enableAnalytics: true,
-  });
+  const [me, setMe] = useState<string | null>(null);
+  const [email, setEmail] = useState<EmailSettings | null>(null);
 
-  const handleSave = async () => {
-    setLoading(true);
-    try {
-      // Save settings to database
-      // For now, just simulate
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      alert('Settings saved successfully');
-    } catch (error) {
-      console.error('Error saving settings:', error);
-      alert('Failed to save settings');
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    (async () => {
+      const { data } = await createClient().auth.getUser();
+      setMe(data.user?.email ?? null);
+      try {
+        const res = await adminApi<{ email: EmailSettings }>("settings");
+        setEmail(res.email);
+      } catch {
+        // Shown as "unknown" below.
+      }
+    })();
+  }, []);
 
-  const settingSections = [
-    {
-      title: "General Settings",
-      icon: Globe,
-      fields: [
-        {
-          key: "siteName",
-          label: "Site Name",
-          type: "text",
-          placeholder: "Enter site name"
-        },
-        {
-          key: "siteDescription",
-          label: "Site Description",
-          type: "textarea",
-          placeholder: "Enter site description",
-          rows: 3
-        },
-        {
-          key: "contactEmail",
-          label: "Contact Email",
-          type: "email",
-          placeholder: "Enter contact email"
-        },
-      ]
-    },
-    {
-      title: "System Settings",
-      icon: Settings,
-      fields: [
-        {
-          key: "maintenanceMode",
-          label: "Maintenance Mode",
-          type: "toggle",
-          description: "Disable the site for maintenance"
-        },
-        {
-          key: "enableNotifications",
-          label: "Enable Notifications",
-          type: "toggle",
-          description: "Send notifications for important events"
-        },
-        {
-          key: "enableAnalytics",
-          label: "Enable Analytics",
-          type: "toggle",
-          description: "Track user behavior and platform metrics"
-        },
-      ]
-    }
-  ];
+  async function signOut() {
+    await fetch("/api/admin/session", { method: "DELETE" }).catch(() => {});
+    await createClient().auth.signOut();
+    window.location.href = "/admin/login";
+  }
 
   return (
     <AdminLayout>
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="p-6"
-      >
-        {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="mb-8"
-        >
-          <div className="flex items-center gap-3 mb-2">
-            <div className="p-2 bg-gradient-to-br from-blue-800 to-indigo-900 rounded-xl">
-              <Settings size={20} className="text-white" />
-            </div>
-            <h1 className="text-4xl font-bold bg-gradient-to-r from-blue-600 to-blue-600 bg-clip-text text-transparent">
-              Settings
-            </h1>
-          </div>
-          <p className="text-slate-500 text-lg">Manage your application settings</p>
-        </motion.div>
+      <PageHeader title="Settings" />
 
-        {/* Settings Sections */}
-        <div className="space-y-6">
-          {settingSections.map((section, sectionIndex) => {
-            const SectionIcon = section.icon;
-            return (
-              <motion.div
-                key={section.title}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5, delay: sectionIndex * 0.1 }}
-                className="relative"
-              >
-                <div className="absolute inset-0 bg-gradient-to-br from-blue-800/20 to-indigo-900/20 rounded-3xl blur-xl" />
-                <div className="relative bg-white/70 backdrop-blur-xl rounded-3xl p-6 border border-slate-200 shadow-lg">
-                  <div className="flex items-center gap-3 mb-6">
-                    <div className="p-2 bg-gradient-to-br from-blue-800 to-indigo-900 rounded-xl">
-                      <SectionIcon size={20} className="text-white" />
-                    </div>
-                    <h2 className="text-xl font-bold text-slate-800">{section.title}</h2>
-                  </div>
+      <div className="divide-y divide-slate-200 border-t border-slate-200">
+        <Row title="Admin account" description="The email and password used to sign in at /admin/login. Sessions end automatically after 8 hours.">
+          <p className="text-sm text-slate-500">Signed in as</p>
+          <p className="mt-0.5 font-semibold text-slate-900">{me ?? "…"}</p>
+          <button onClick={signOut} className={`${button.secondary} mt-4`}>
+            <LogOut size={15} /> Sign out of admin
+          </button>
+        </Row>
 
-                  <div className="space-y-6">
-                    {section.fields.map((field, fieldIndex) => (
-                      <motion.div
-                        key={field.key}
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.3, delay: sectionIndex * 0.1 + fieldIndex * 0.05 }}
-                      >
-                        {field.type === 'toggle' ? (
-                          <div className="flex items-center justify-between p-4 bg-gradient-to-r from-blue-50/50 to-indigo-50/50 rounded-2xl border border-blue-100/50 backdrop-blur-sm">
-                            <div>
-                              <h3 className="font-medium text-slate-800">{field.label}</h3>
-                              {field.type === 'toggle' && <p className="text-sm text-slate-500">{(field as { type: string; description: string }).description}</p>}
-                            </div>
-                            <button
-                              onClick={() => setSettings({ ...settings, [field.key]: !settings[field.key as keyof typeof settings] })}
-                              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                                settings[field.key as keyof typeof settings] ? 'bg-gradient-to-r from-blue-800 to-indigo-900' : 'bg-slate-300'
-                              }`}
-                            >
-                              <span
-                                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                                  settings[field.key as keyof typeof settings] ? 'translate-x-6' : 'translate-x-1'
-                                }`}
-                              />
-                            </button>
-                          </div>
-                        ) : field.type === 'textarea' ? (
-                          <div>
-                            <label className="block text-sm font-medium text-slate-700 mb-2">
-                              {field.label}
-                            </label>
-                            <textarea
-                              value={settings[field.key as keyof typeof settings] as string}
-                              onChange={(e) => setSettings({ ...settings, [field.key]: e.target.value })}
-                              rows={'rows' in field ? field.rows : 3}
-                              placeholder={'placeholder' in field ? field.placeholder : ''}
-                              className="w-full px-4 py-3 bg-white/50 backdrop-blur border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all resize-none"
-                            />
-                          </div>
-                        ) : (
-                          <div>
-                            <label className="block text-sm font-medium text-slate-700 mb-2">
-                              {field.label}
-                            </label>
-                            <input
-                              type={field.type}
-                              value={settings[field.key as keyof typeof settings] as string}
-                              onChange={(e) => setSettings({ ...settings, [field.key]: e.target.value })}
-                              placeholder={'placeholder' in field ? field.placeholder : ''}
-                              className="w-full px-4 py-3 bg-white/50 backdrop-blur border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
-                            />
-                          </div>
-                        )}
-                      </motion.div>
-                    ))}
-                  </div>
-                </div>
-              </motion.div>
-            );
-          })}
-        </div>
+        <Row title="Change password" description="Use at least 10 characters. You'll stay signed in on this device.">
+          <PasswordForm email={me} />
+        </Row>
 
-        {/* Save Button */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.3 }}
-          className="mt-8"
-        >
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            onClick={handleSave}
-            disabled={loading}
-            className="flex items-center gap-2 px-8 py-4 bg-gradient-to-r from-blue-600 to-blue-600 text-white rounded-2xl font-semibold shadow-lg shadow-blue-600/25 hover:shadow-blue-600/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <Sparkles size={20} />
-            {loading ? 'Saving...' : 'Save Settings'}
-          </motion.button>
-        </motion.div>
-      </motion.div>
+        <Row title="Email notifications" description="Sent through Resend. To change these addresses, edit the environment variables in your hosting dashboard and redeploy.">
+          {!email ? (
+            <p className="text-sm text-slate-400">Loading…</p>
+          ) : (
+            <dl className="space-y-4 text-sm">
+              <div>
+                <dt className="text-slate-500">Status</dt>
+                <dd className="mt-1">{email.configured ? <Status tone="green">Sending enabled</Status> : <Status tone="red">RESEND_API_KEY is not set: no emails are sent</Status>}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Sent from</dt>
+                <dd className="mt-0.5 font-medium text-slate-900">{email.from || "Not set (EMAIL_FROM)"}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">New listing alerts go to</dt>
+                <dd className="mt-0.5 font-medium text-slate-900">{email.recipients.length ? email.recipients.join(", ") : "Nobody"}</dd>
+                <dd className="mt-0.5 text-xs text-slate-400">{email.recipientsFromEnv ? "From ADMIN_NOTIFICATION_EMAILS" : "ADMIN_NOTIFICATION_EMAILS is not set, so every admin account is used"}</dd>
+              </div>
+            </dl>
+          )}
+        </Row>
+      </div>
     </AdminLayout>
+  );
+}
+
+function Row({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+  return (
+    <section className="grid gap-4 py-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] md:gap-12">
+      <div>
+        <h2 className="text-sm font-bold text-slate-900">{title}</h2>
+        {description && <p className="mt-1 text-sm text-slate-500">{description}</p>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
+
+function PasswordForm({ email }: { email: string | null }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setResult(null);
+    if (next.length < 10) return setResult({ ok: false, text: "The new password must be at least 10 characters." });
+    if (next !== confirm) return setResult({ ok: false, text: "The new passwords don't match." });
+    if (!email) return setResult({ ok: false, text: "Your session has expired. Sign in again." });
+
+    setBusy(true);
+    const supabase = createClient();
+    const { error: authError } = await supabase.auth.signInWithPassword({ email, password: current });
+    if (authError) {
+      setBusy(false);
+      return setResult({ ok: false, text: "Your current password is incorrect." });
+    }
+    const { error } = await supabase.auth.updateUser({ password: next });
+    setBusy(false);
+    if (error) return setResult({ ok: false, text: error.message });
+    setCurrent("");
+    setNext("");
+    setConfirm("");
+    setResult({ ok: true, text: "Password changed." });
+  }
+
+  const type = show ? "text" : "password";
+  return (
+    <form onSubmit={submit} className="max-w-sm space-y-3">
+      <Field label="Current password">
+        <input type={type} autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className="app-input w-full px-3" required />
+      </Field>
+      <Field label="New password">
+        <input type={type} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} className="app-input w-full px-3" required />
+      </Field>
+      <Field label="Confirm new password">
+        <input type={type} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className="app-input w-full px-3" required />
+      </Field>
+      <button type="button" onClick={() => setShow((s) => !s)} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800">
+        {show ? <EyeOff size={14} /> : <Eye size={14} />} {show ? "Hide passwords" : "Show passwords"}
+      </button>
+      {result && (
+        <p role="status" className={`flex items-center gap-2 text-sm font-medium ${result.ok ? "text-emerald-600" : "text-rose-600"}`}>
+          {result.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />} {result.text}
+        </p>
+      )}
+      <div className="pt-1">
+        <button type="submit" disabled={busy || !current || !next || !confirm} className={button.primary}>
+          {busy && <Loader2 size={15} className="animate-spin" />} Update password
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-xs font-semibold text-slate-700">{label}</span>
+      {children}
+    </label>
   );
 }

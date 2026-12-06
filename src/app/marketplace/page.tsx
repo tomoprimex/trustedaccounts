@@ -1,811 +1,692 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  AlertCircle,
+  ArrowRight,
+  BadgeCheck,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  MailCheck,
+  MapPin,
+  MessageCircle,
+  SearchX,
+  ShieldCheck,
+  ShoppingBag,
+  SlidersHorizontal,
+  Store,
+  Tag,
+  Users,
+} from "lucide-react";
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout";
-import { ShoppingCart, Shield, Sparkles, MessageCircle, Plus, ChevronRight, Globe, Users, Star, Check, X } from "lucide-react";
+import { PlatformLogo } from "@/components/platform-logo";
+import { CheckoutModal } from "@/components/payment/checkout-modal";
 import { getMarketplaceAccounts } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/client";
-import { CheckoutModal } from "@/components/payment/checkout-modal";
+import {
+  ACCOUNT_TYPES,
+  COUNTRIES,
+  PLATFORMS,
+  accountTypeName,
+  compactNumber,
+  country,
+  formatNaira,
+  platformName,
+} from "@/lib/listings";
 
 const supabase = createClient();
+const SUPPORT_URL = "https://wa.link/tr16oc";
 
-const platformIcons: Record<string, string> = {
-  facebook: "📘",
-  instagram: "📷",
-  youtube: "📺",
-  tiktok: "🎵",
-  twitter: "🐦",
-  linkedin: "💼",
-  whatsapp: "💬",
-};
+interface MarketListing {
+  id: string;
+  platform: string;
+  account_type?: string | null;
+  country?: string | null;
+  followers_count?: number | null;
+  verified?: boolean | null;
+  is_hot?: boolean | null;
+  price_cents: number;
+  description?: string | null;
+  created_at: string;
+}
 
-const platforms = [
-  { id: "all", name: "All Platforms", icon: "🌐" },
-  { id: "facebook", name: "Facebook", icon: "📘" },
-  { id: "instagram", name: "Instagram", icon: "📷" },
-  { id: "youtube", name: "YouTube", icon: "📺" },
-  { id: "tiktok", name: "TikTok", icon: "🎵" },
-  { id: "twitter", name: "Twitter", icon: "🐦" },
-  { id: "linkedin", name: "LinkedIn", icon: "💼" },
-  { id: "whatsapp", name: "WhatsApp", icon: "💬" },
+const FOLLOWER_RANGES = [
+  { id: "all", name: "Any followers", min: 0, max: Infinity },
+  { id: "0-1k", name: "Under 1K", min: 0, max: 1_000 },
+  { id: "1k-10k", name: "1K – 10K", min: 1_000, max: 10_000 },
+  { id: "10k-100k", name: "10K – 100K", min: 10_000, max: 100_000 },
+  { id: "100k-1m", name: "100K – 1M", min: 100_000, max: 1_000_000 },
+  { id: "1m+", name: "1M+", min: 1_000_000, max: Infinity },
 ];
 
-const accountTypes = [
-  { id: "all", name: "All Types" },
-  { id: "personal", name: "Personal" },
-  { id: "business", name: "Business" },
-  { id: "creator", name: "Creator" },
-  { id: "brand", name: "Brand" },
-];
-
-const countries = [
-  { id: "all", name: "All Countries" },
-  { id: "us", name: "United States" },
-  { id: "uk", name: "United Kingdom" },
-  { id: "ng", name: "Nigeria" },
-  { id: "ca", name: "Canada" },
-  { id: "au", name: "Australia" },
-  { id: "de", name: "Germany" },
-  { id: "fr", name: "France" },
-];
-
-const followerRanges = [
-  { id: "all", name: "All Ranges" },
-  { id: "0-1k", name: "0 - 1K" },
-  { id: "1k-10k", name: "1K - 10K" },
-  { id: "10k-100k", name: "10K - 100K" },
-  { id: "100k-1m", name: "100K - 1M" },
-  { id: "1m+", name: "1M+" },
+const SORTS = [
+  { id: "featured", name: "Featured" },
+  { id: "newest", name: "Newest" },
+  { id: "price-asc", name: "Price: low to high" },
+  { id: "price-desc", name: "Price: high to low" },
+  { id: "followers", name: "Most followers" },
 ];
 
 export default function MarketplacePage() {
-  const [accounts, setAccounts] = useState<any[]>([]);
+  const [listings, setListings] = useState<MarketListing[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [mode, setMode] = useState<"buy" | "sell">("buy");
-  const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [selectedPlatform, setSelectedPlatform] = useState("all");
-  const [selectedAccountType, setSelectedAccountType] = useState("all");
-  const [selectedCountry, setSelectedCountry] = useState("all");
-  const [selectedFollowerRange, setSelectedFollowerRange] = useState("all");
-  const [user, setUser] = useState<any>(null);
-  const [selectedAccount, setSelectedAccount] = useState<any>(null);
-  const [showPayment, setShowPayment] = useState(false);
-  const [processing, setProcessing] = useState(false);
-  
-  // Seller form state
-  const [sellerForm, setSellerForm] = useState({
-    platform: "",
-    username: "",
-    email: "",
-    password: "",
-    recoveryEmail: "",
-    followersCount: "",
-    accountType: "",
-    country: "",
-    verified: false,
-    price: "",
-    description: "",
-  });
-  const [submitting, setSubmitting] = useState(false);
+  const [platform, setPlatform] = useState("all");
+  const [accountType, setAccountType] = useState("all");
+  const [countryId, setCountryId] = useState("all");
+  const [followers, setFollowers] = useState("all");
+  const [sort, setSort] = useState("featured");
+  const [checkout, setCheckout] = useState<MarketListing | null>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
 
   useEffect(() => {
-    async function loadData() {
+    let cancelled = false;
+    (async () => {
       try {
-        const { data: { user: authUser } } = await supabase.auth.getUser();
-        setUser(authUser);
-
-        const data = await getMarketplaceAccounts({ limit: 100 });
-        setAccounts(data || []);
+        const [{ data }, rows] = await Promise.all([supabase.auth.getUser(), getMarketplaceAccounts({ limit: 200 })]);
+        if (cancelled) return;
+        setSignedIn(Boolean(data.user));
+        setListings((rows ?? []) as MarketListing[]);
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("mode") === "sell") setMode("sell");
+        const wanted = params.get("listing");
+        if (wanted) setFocusId(wanted);
       } catch (error) {
-        console.error('Error loading marketplace:', error);
+        console.error("Error loading marketplace:", error);
+        if (!cancelled) setLoadError("We couldn't load the marketplace. Please refresh to try again.");
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
-    }
-    loadData();
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const handlePurchase = (account: any) => {
-    if (!user) {
-      window.location.href = '/login';
+  const visible = useMemo(() => {
+    const range = FOLLOWER_RANGES.find((r) => r.id === followers) ?? FOLLOWER_RANGES[0];
+    const rows = listings.filter((l) => {
+      const f = l.followers_count || 0;
+      return (
+        (platform === "all" || l.platform === platform) &&
+        (accountType === "all" || l.account_type === accountType) &&
+        (countryId === "all" || l.country === countryId) &&
+        f >= range.min &&
+        f < range.max
+      );
+    });
+    const by: Record<string, (a: MarketListing, b: MarketListing) => number> = {
+      featured: (a, b) => Number(Boolean(b.is_hot)) - Number(Boolean(a.is_hot)) || +new Date(b.created_at) - +new Date(a.created_at),
+      newest: (a, b) => +new Date(b.created_at) - +new Date(a.created_at),
+      "price-asc": (a, b) => a.price_cents - b.price_cents,
+      "price-desc": (a, b) => b.price_cents - a.price_cents,
+      followers: (a, b) => (b.followers_count || 0) - (a.followers_count || 0),
+    };
+    return [...rows].sort(by[sort] ?? by.featured);
+  }, [listings, platform, accountType, countryId, followers, sort]);
+
+  const activeFilters = [accountType, countryId, followers].filter((v) => v !== "all").length + (platform !== "all" ? 1 : 0);
+  const clearFilters = () => {
+    setPlatform("all");
+    setAccountType("all");
+    setCountryId("all");
+    setFollowers("all");
+  };
+
+  const platformCounts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const l of listings) c[l.platform] = (c[l.platform] ?? 0) + 1;
+    return c;
+  }, [listings]);
+
+  function buy(listing: MarketListing) {
+    if (!signedIn) {
+      window.location.assign(`/login`);
       return;
     }
-
-    setSelectedAccount(account);
-    setShowPayment(true);
-  };
-
-  const handlePurchased = (accountId: string) => {
-    setAccounts((current) => current.filter((a) => a.id !== accountId));
-  };
-
-  const handlePaymentCancel = () => {
-    setShowPayment(false);
-    setSelectedAccount(null);
-  };
-
-  const handleSellerSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user) {
-      alert('Please login to sell accounts');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const res = await fetch('/api/listings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(sellerForm),
-      });
-      const result = await res.json().catch(() => ({}));
-      if (!res.ok || !result.success) {
-        alert(result.error || 'Failed to submit listing');
-        return;
-      }
-      alert('Listing submitted! Our team will review it and publish it within 24 hours.');
-      setSellerForm({
-        platform: "",
-        username: "",
-        email: "",
-        password: "",
-        recoveryEmail: "",
-        followersCount: "",
-        accountType: "",
-        country: "",
-        verified: false,
-        price: "",
-        description: "",
-      });
-    } catch (error) {
-      console.error('Error submitting listing:', error);
-      alert('Failed to submit listing');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const filteredAccounts = accounts.filter(account => {
-    const platformMatch = selectedPlatform === "all" || account.platform === selectedPlatform;
-    const accountTypeMatch = selectedAccountType === "all" || account.account_type === selectedAccountType;
-    const countryMatch = selectedCountry === "all" || account.country === selectedCountry;
-    
-    let followerMatch = true;
-    if (selectedFollowerRange !== "all") {
-      const followers = account.followers_count || 0;
-      if (selectedFollowerRange === "0-1k") followerMatch = followers < 1000;
-      else if (selectedFollowerRange === "1k-10k") followerMatch = followers >= 1000 && followers < 10000;
-      else if (selectedFollowerRange === "10k-100k") followerMatch = followers >= 10000 && followers < 100000;
-      else if (selectedFollowerRange === "100k-1m") followerMatch = followers >= 100000 && followers < 1000000;
-      else if (selectedFollowerRange === "1m+") followerMatch = followers >= 1000000;
-    }
-    
-    return platformMatch && accountTypeMatch && countryMatch && followerMatch;
-  });
-
-  if (loading) {
-    return (
-      <DashboardLayout>
-        <div className="flex items-center justify-center min-h-screen">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-        </div>
-      </DashboardLayout>
-    );
+    setCheckout(listing);
   }
-
-  const StepIndicator = ({ currentStep }: { currentStep: number }) => (
-    <div className="flex items-center gap-2 mb-6">
-      {[1, 2, 3].map((step) => (
-        <div key={step} className="flex items-center gap-2">
-          <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold transition-all ${
-            currentStep >= step 
-              ? 'bg-blue-600 text-white' 
-              : 'bg-slate-200 text-slate-500'
-          }`}>
-            {currentStep > step ? <Check size={14} /> : step}
-          </div>
-          {step < 3 && (
-            <div className={`w-12 h-0.5 transition-all ${
-              currentStep > step ? 'bg-blue-600' : 'bg-slate-200'
-            }`} />
-          )}
-        </div>
-      ))}
-    </div>
-  );
 
   return (
     <DashboardLayout>
-      <div className="space-y-4 px-2 sm:px-4">
+      <div className="mx-auto min-w-0 max-w-6xl space-y-5">
         {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mb-4"
-        >
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2">
-              <div className="p-1.5 bg-gradient-to-br from-blue-600 to-blue-600 rounded-lg">
-                <ShoppingCart size={14} className="text-white" />
-              </div>
-              <h1 className="text-xl font-bold bg-gradient-to-r from-blue-600 to-blue-600 bg-clip-text text-transparent">
-                Marketplace
-              </h1>
-            </div>
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="app-page-title flex items-center gap-2">
+              <Store size={22} className="text-blue-600" /> Marketplace
+            </h1>
+            <p className="app-page-subtitle mt-1">Verified social media accounts, delivered instantly after payment.</p>
+          </div>
+          <div className="flex items-center gap-2">
             <a
-              href="https://wa.link/tr16oc"
+              href={SUPPORT_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-2 px-3 py-2 bg-gradient-to-br from-green-500 to-green-600 rounded-lg text-white text-xs font-medium"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-emerald-300 hover:text-emerald-700"
             >
-              <MessageCircle size={16} className="text-white" />
-              <span>Customer Service</span>
+              <span className="grid h-5 w-5 place-items-center rounded-full bg-[#25D366] text-white">
+                <MessageCircle size={12} strokeWidth={2.6} />
+              </span>
+              Customer care
             </a>
           </div>
-          <p className="text-xs text-slate-500">Buy and sell verified social media accounts</p>
-        </motion.div>
+        </header>
 
-        {/* Buy/Sell Toggle */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.05 }}
-          className="relative"
-        >
-          <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md dark:to-blue-600/10" />
-          <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-1 border-2 border-blue-600/20 shadow-sm">
-            <div className="flex gap-1">
-              <button
-                onClick={() => { setMode("buy"); setStep(1); }}
-                className={`flex-1 px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                  mode === "buy"
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                Buy Accounts
-              </button>
-              <button
-                onClick={() => { setMode("sell"); setStep(1); }}
-                className={`flex-1 px-4 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                  mode === "sell"
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                Sell Accounts
-              </button>
-            </div>
-          </div>
-        </motion.div>
+        {/* Buy / Sell */}
+        <div role="tablist" aria-label="Marketplace mode" className="grid grid-cols-2 gap-1 rounded-2xl border border-slate-200 bg-white p-1 sm:inline-grid sm:w-auto">
+          {(["buy", "sell"] as const).map((m) => (
+            <button
+              key={m}
+              role="tab"
+              aria-selected={mode === m}
+              onClick={() => setMode(m)}
+              className={`inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition ${
+                mode === m ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              {m === "buy" ? <ShoppingBag size={16} /> : <Tag size={16} />}
+              {m === "buy" ? "Buy accounts" : "Sell an account"}
+            </button>
+          ))}
+        </div>
 
         {mode === "buy" ? (
           <>
-            {/* Step Indicator */}
-            <StepIndicator currentStep={step} />
-
-            {/* Step 1: Choose Platform */}
-            {step === 1 && (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 }}
-                className="relative"
-              >
-                <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md dark:to-blue-600/10" />
-                <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-blue-600/20 shadow-sm">
-                  <div className="flex items-center gap-2 mb-3">
-                    <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold">1</div>
-                    <h2 className="text-sm font-bold text-slate-900">Choose Platform</h2>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {platforms.map((platform) => (
-                      <button
-                        key={platform.id}
-                        onClick={() => { setSelectedPlatform(platform.id); setStep(2); }}
-                        className={`p-3 rounded-xl border-2 transition-all flex flex-col items-center gap-2 ${
-                          selectedPlatform === platform.id
-                            ? 'border-blue-600 bg-blue-50'
-                            : 'border-slate-200 hover:border-blue-600/50'
-                        }`}
-                      >
-                        <span className="text-2xl">{platform.icon}</span>
-                        <span className="text-xs font-medium text-slate-700">{platform.name}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </motion.div>
-            )}
-
-            {/* Step 2: Choose Category */}
-            {step === 2 && (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 }}
-                className="space-y-3"
-              >
-                {/* Back Button */}
-                <button
-                  onClick={() => setStep(1)}
-                  className="flex items-center gap-2 text-xs text-slate-600 hover:text-blue-600 dark:hover:text-blue-400"
-                >
-                  <ChevronRight size={14} className="rotate-180" />
-                  Back to platforms
-                </button>
-
-                {/* Account Type */}
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="relative"
-                >
-                  <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md dark:to-blue-600/10" />
-                  <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-blue-600/20 shadow-sm">
-                    <div className="flex items-center gap-2 mb-3">
-                      <div className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold">2</div>
-                      <h2 className="text-sm font-bold text-slate-900">Account Type</h2>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {accountTypes.map((type) => (
-                        <button
-                          key={type.id}
-                          onClick={() => setSelectedAccountType(type.id)}
-                          className={`px-3 py-2 rounded-lg text-xs font-medium transition-all ${
-                            selectedAccountType === type.id
-                              ? 'bg-blue-600 text-white'
-                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                          }`}
-                        >
-                          {type.name}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </motion.div>
-
-                {/* Country */}
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.05 }}
-                  className="relative"
-                >
-                  <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md dark:to-blue-600/10" />
-                  <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-blue-600/20 shadow-sm">
-                    <div className="flex items-center gap-2 mb-3">
-                      <Globe size={14} className="text-blue-600 dark:text-blue-400" />
-                      <h2 className="text-sm font-bold text-slate-900">Country</h2>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {countries.map((country) => (
-                        <button
-                          key={country.id}
-                          onClick={() => setSelectedCountry(country.id)}
-                          className={`px-3 py-2 rounded-lg text-xs font-medium transition-all ${
-                            selectedCountry === country.id
-                              ? 'bg-blue-600 text-white'
-                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                          }`}
-                        >
-                          {country.name}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </motion.div>
-
-                {/* Follower Count */}
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.1 }}
-                  className="relative"
-                >
-                  <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md dark:to-blue-600/10" />
-                  <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-blue-600/20 shadow-sm">
-                    <div className="flex items-center gap-2 mb-3">
-                      <Users size={14} className="text-blue-600 dark:text-blue-400" />
-                      <h2 className="text-sm font-bold text-slate-900">Follower Count</h2>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {followerRanges.map((range) => (
-                        <button
-                          key={range.id}
-                          onClick={() => setSelectedFollowerRange(range.id)}
-                          className={`px-3 py-2 rounded-lg text-xs font-medium transition-all ${
-                            selectedFollowerRange === range.id
-                              ? 'bg-blue-600 text-white'
-                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                          }`}
-                        >
-                          {range.name}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </motion.div>
-
-                {/* Continue Button */}
-                <motion.button
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.15 }}
-                  onClick={() => setStep(3)}
-                  className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-blue-600 to-blue-600 text-white rounded-xl text-sm font-medium shadow-lg shadow-blue-600/20"
-                >
-                  Browse Accounts
-                  <ChevronRight size={14} />
-                </motion.button>
-              </motion.div>
-            )}
-
-            {/* Step 3: Browse Accounts */}
-            {step === 3 && (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 }}
-                className="space-y-3"
-              >
-                {/* Back Button */}
-                <button
-                  onClick={() => setStep(2)}
-                  className="flex items-center gap-2 text-xs text-slate-600 hover:text-blue-600 dark:hover:text-blue-400"
-                >
-                  <ChevronRight size={14} className="rotate-180" />
-                  Back to filters
-                </button>
-
-                {/* Current Filters */}
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="flex flex-wrap gap-2"
-                >
-                  {selectedPlatform !== "all" && (
-                    <div className="px-3 py-1.5 rounded-full bg-blue-100 text-blue-700 text-xs font-medium dark:text-blue-400">
-                      {platforms.find(p => p.id === selectedPlatform)?.name}
-                      <button onClick={() => setSelectedPlatform("all")} className="ml-2 hover:text-blue-900 dark:hover:text-blue-300">
-                        <X size={12} />
-                      </button>
-                    </div>
-                  )}
-                  {selectedAccountType !== "all" && (
-                    <div className="px-3 py-1.5 rounded-full bg-blue-100 text-blue-700 text-xs font-medium dark:text-blue-400">
-                      {accountTypes.find(t => t.id === selectedAccountType)?.name}
-                      <button onClick={() => setSelectedAccountType("all")} className="ml-2 hover:text-blue-900 dark:hover:text-blue-300">
-                        <X size={12} />
-                      </button>
-                    </div>
-                  )}
-                  {selectedCountry !== "all" && (
-                    <div className="px-3 py-1.5 rounded-full bg-blue-100 text-blue-700 text-xs font-medium dark:text-blue-400">
-                      {countries.find(c => c.id === selectedCountry)?.name}
-                      <button onClick={() => setSelectedCountry("all")} className="ml-2 hover:text-blue-900 dark:hover:text-blue-300">
-                        <X size={12} />
-                      </button>
-                    </div>
-                  )}
-                  {selectedFollowerRange !== "all" && (
-                    <div className="px-3 py-1.5 rounded-full bg-blue-100 text-blue-700 text-xs font-medium dark:text-blue-400">
-                      {followerRanges.find(f => f.id === selectedFollowerRange)?.name}
-                      <button onClick={() => setSelectedFollowerRange("all")} className="ml-2 hover:text-blue-900 dark:hover:text-blue-300">
-                        <X size={12} />
-                      </button>
-                    </div>
-                  )}
-                </motion.div>
-
-                {/* Accounts Grid */}
-                <motion.div
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.05 }}
-                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3"
-                >
-                  {filteredAccounts.map((account, index) => (
-                    <motion.div
-                      key={account.id}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.1 + index * 0.02 }}
-                      className="relative"
-                    >
-                      <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md dark:to-blue-600/10" />
-                      <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-blue-600/20 shadow-sm">
-                        {/* Platform Logo */}
-                        <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-600 to-blue-600 flex items-center justify-center text-2xl mb-3">
-                          {platformIcons[account.platform] || "🌐"}
-                        </div>
-
-                        {/* Account Details */}
-                        <div className="mb-3">
-                          <h3 className="text-sm font-bold text-slate-900 truncate">{account.username}</h3>
-                          {account.email_hint && <p className="text-xs text-slate-500 truncate">{account.email_hint}</p>}
-                        </div>
-
-                        {/* Stats */}
-                        <div className="grid grid-cols-2 gap-2 mb-3">
-                          <div className="flex items-center gap-1">
-                            <Users size={12} className="text-slate-400" />
-                            <span className="text-xs text-slate-600">
-                              {(account.followers_count || 0).toLocaleString()}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <Globe size={12} className="text-slate-400" />
-                            <span className="text-xs text-slate-600">
-                              {account.country || 'N/A'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Verification Status */}
-                        <div className="flex items-center gap-1 mb-3">
-                          {account.verified ? (
-                            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-green-100 text-green-700 text-[11px] font-medium dark:text-green-400">
-                              <Check size={10} />
-                              Verified
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-medium">
-                              Unverified
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Price */}
-                        <div className="flex items-center justify-between mb-3">
-                          <span className="text-xs text-slate-500">Price:</span>
-                          <span className="text-sm font-bold text-slate-900">₦{(account.price_cents / 100).toLocaleString()}</span>
-                        </div>
-
-                        {/* Security Badge */}
-                        <div className="flex items-center gap-1 mb-3 text-xs text-slate-400">
-                          <Shield size={12} />
-                          <span className="truncate">Secure</span>
-                        </div>
-
-                        {/* Purchase Button */}
-                        <motion.button
-                          whileHover={{ scale: 1.02 }}
-                          whileTap={{ scale: 0.98 }}
-                          onClick={() => handlePurchase(account)}
-                          disabled={processing}
-                          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-blue-600 text-white rounded-xl text-sm font-medium shadow-lg shadow-blue-600/20 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          <ShoppingCart size={14} />
-                          Buy Now
-                        </motion.button>
-                      </div>
-                    </motion.div>
+            {/* Filters */}
+            <section className="app-surface space-y-4 p-4 sm:p-5">
+              <div>
+                <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Platform</p>
+                <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+                  <PlatformChip active={platform === "all"} onClick={() => setPlatform("all")} label="All" count={listings.length} />
+                  {PLATFORMS.map((p) => (
+                    <PlatformChip
+                      key={p.id}
+                      active={platform === p.id}
+                      onClick={() => setPlatform(p.id)}
+                      label={p.name}
+                      count={platformCounts[p.id] ?? 0}
+                      logo={<PlatformLogo platform={p.id} size="sm" className="!h-6 !w-6 !rounded-md" />}
+                    />
                   ))}
-                </motion.div>
-
-                {/* Empty State */}
-                {filteredAccounts.length === 0 && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="relative"
-                  >
-                    <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md dark:to-blue-600/10" />
-                    <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-6 border-2 border-blue-600/20 shadow-sm text-center">
-                      <div className="p-3 bg-blue-50 rounded-full w-fit mx-auto mb-3">
-                        <ShoppingCart size={24} className="text-blue-600 dark:text-blue-400" />
-                      </div>
-                      <p className="text-sm text-slate-500">No accounts found</p>
-                      <p className="text-xs text-slate-400 mt-1">Try adjusting your filters</p>
-                    </div>
-                  </motion.div>
-                )}
-              </motion.div>
-            )}
-          </>
-        ) : (
-          /* Sell Mode - Seller Form */
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-            className="relative"
-          >
-            <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md dark:to-blue-600/10" />
-            <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-blue-600/20 shadow-sm">
-              <div className="flex items-center gap-2 mb-4">
-                <div className="p-1.5 bg-gradient-to-br from-blue-600 to-blue-600 rounded-lg">
-                  <Plus size={14} className="text-white" />
                 </div>
-                <h2 className="text-sm font-bold text-slate-900">List Your Account</h2>
               </div>
 
-              <form onSubmit={handleSellerSubmit} className="space-y-3">
-                {/* Platform */}
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Platform</label>
-                  <select
-                    value={sellerForm.platform}
-                    onChange={(e) => setSellerForm({...sellerForm, platform: e.target.value})}
-                    required
-                    className="w-full px-3 py-2 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
-                  >
-                    <option value="">Select platform</option>
-                    <option value="facebook">Facebook</option>
-                    <option value="instagram">Instagram</option>
-                    <option value="youtube">YouTube</option>
-                    <option value="tiktok">TikTok</option>
-                    <option value="twitter">Twitter</option>
-                    <option value="linkedin">LinkedIn</option>
-                    <option value="whatsapp">WhatsApp</option>
-                  </select>
-                </div>
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                <FilterSelect label="Account type" value={accountType} onChange={setAccountType} options={[{ id: "all", name: "All types" }, ...ACCOUNT_TYPES]} />
+                <FilterSelect label="Country" value={countryId} onChange={setCountryId} options={[{ id: "all", name: "All countries" }, ...COUNTRIES.map((c) => ({ id: c.id, name: c.name }))]} />
+                <FilterSelect label="Followers" value={followers} onChange={setFollowers} options={FOLLOWER_RANGES} />
+                <FilterSelect label="Sort by" value={sort} onChange={setSort} options={SORTS} />
+              </div>
+            </section>
 
-                {/* Username */}
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Username</label>
-                  <input
-                    type="text"
-                    value={sellerForm.username}
-                    onChange={(e) => setSellerForm({...sellerForm, username: e.target.value})}
-                    required
-                    placeholder="Account username"
-                    className="w-full px-3 py-2 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
-                  />
-                </div>
-
-                {/* Email */}
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Email</label>
-                  <input
-                    type="email"
-                    value={sellerForm.email}
-                    onChange={(e) => setSellerForm({...sellerForm, email: e.target.value})}
-                    required
-                    placeholder="Account email"
-                    className="w-full px-3 py-2 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
-                  />
-                </div>
-
-                {/* Password */}
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Password</label>
-                  <input
-                    type="password"
-                    value={sellerForm.password}
-                    onChange={(e) => setSellerForm({...sellerForm, password: e.target.value})}
-                    required
-                    placeholder="Account password"
-                    className="w-full px-3 py-2 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
-                  />
-                </div>
-
-                {/* Recovery Email */}
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Recovery Email (Optional)</label>
-                  <input
-                    type="email"
-                    value={sellerForm.recoveryEmail}
-                    onChange={(e) => setSellerForm({...sellerForm, recoveryEmail: e.target.value})}
-                    placeholder="Recovery email"
-                    className="w-full px-3 py-2 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
-                  />
-                </div>
-
-                {/* Followers Count */}
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Follower Count</label>
-                  <input
-                    type="number"
-                    value={sellerForm.followersCount}
-                    onChange={(e) => setSellerForm({...sellerForm, followersCount: e.target.value})}
-                    required
-                    placeholder="Number of followers"
-                    className="w-full px-3 py-2 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
-                  />
-                </div>
-
-                {/* Account Type */}
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Account Type</label>
-                  <select
-                    value={sellerForm.accountType}
-                    onChange={(e) => setSellerForm({...sellerForm, accountType: e.target.value})}
-                    required
-                    className="w-full px-3 py-2 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
-                  >
-                    <option value="">Select type</option>
-                    <option value="personal">Personal</option>
-                    <option value="business">Business</option>
-                    <option value="creator">Creator</option>
-                    <option value="brand">Brand</option>
-                  </select>
-                </div>
-
-                {/* Country */}
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Country</label>
-                  <select
-                    value={sellerForm.country}
-                    onChange={(e) => setSellerForm({...sellerForm, country: e.target.value})}
-                    required
-                    className="w-full px-3 py-2 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
-                  >
-                    <option value="">Select country</option>
-                    <option value="us">United States</option>
-                    <option value="uk">United Kingdom</option>
-                    <option value="ng">Nigeria</option>
-                    <option value="ca">Canada</option>
-                    <option value="au">Australia</option>
-                    <option value="de">Germany</option>
-                    <option value="fr">France</option>
-                  </select>
-                </div>
-
-                {/* Verified Toggle */}
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="verified"
-                    checked={sellerForm.verified}
-                    onChange={(e) => setSellerForm({...sellerForm, verified: e.target.checked})}
-                    className="w-4 h-4 rounded border-2 border-blue-600/20"
-                  />
-                  <label htmlFor="verified" className="text-xs font-medium text-slate-700">Verified Account</label>
-                </div>
-
-                {/* Price */}
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Price (₦)</label>
-                  <input
-                    type="number"
-                    value={sellerForm.price}
-                    onChange={(e) => setSellerForm({...sellerForm, price: e.target.value})}
-                    required
-                    placeholder="Listing price"
-                    className="w-full px-3 py-2 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
-                  />
-                </div>
-
-                {/* Description */}
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Description</label>
-                  <textarea
-                    value={sellerForm.description}
-                    onChange={(e) => setSellerForm({...sellerForm, description: e.target.value})}
-                    placeholder="Account description and features"
-                    rows={3}
-                    className="w-full px-3 py-2 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all resize-none"
-                  />
-                </div>
-
-                {/* Submit Button */}
-                <motion.button
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-blue-600 to-blue-600 text-white rounded-xl text-sm font-medium shadow-lg shadow-blue-600/20 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <Plus size={14} />
-                  {submitting ? 'Submitting...' : 'Submit Listing'}
-                </motion.button>
-              </form>
+            {/* Results header */}
+            <div className="flex items-center justify-between gap-3 px-1">
+              <p className="text-sm text-slate-600">
+                {loading ? (
+                  "Loading accounts…"
+                ) : (
+                  <>
+                    <span className="font-bold text-slate-900">{visible.length}</span> {visible.length === 1 ? "account" : "accounts"} available
+                  </>
+                )}
+              </p>
+              {activeFilters > 0 && (
+                <button onClick={clearFilters} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50">
+                  <SlidersHorizontal size={13} /> Clear {activeFilters} {activeFilters === 1 ? "filter" : "filters"}
+                </button>
+              )}
             </div>
-          </motion.div>
+
+            {/* Listings */}
+            {loading ? (
+              <div className="space-y-3">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="app-surface flex items-center gap-4 p-4">
+                    <div className="h-14 w-14 animate-pulse rounded-2xl bg-slate-100" />
+                    <div className="flex-1 space-y-2">
+                      <div className="h-3.5 w-40 animate-pulse rounded bg-slate-100" />
+                      <div className="h-3 w-24 animate-pulse rounded bg-slate-100" />
+                    </div>
+                    <div className="hidden h-10 w-28 animate-pulse rounded-xl bg-slate-100 sm:block" />
+                  </div>
+                ))}
+              </div>
+            ) : loadError ? (
+              <EmptyState icon={<AlertCircle size={22} />} title="Something went wrong" text={loadError} />
+            ) : visible.length === 0 ? (
+              <EmptyState
+                icon={<SearchX size={22} />}
+                title="No accounts match these filters"
+                text="Try a different platform or widen your filters. New accounts are added every day."
+                action={
+                  activeFilters > 0 ? (
+                    <button onClick={clearFilters} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800">
+                      Clear filters
+                    </button>
+                  ) : null
+                }
+              />
+            ) : (
+              <ul className="space-y-3">
+                {visible.map((l, i) => (
+                  <ListingCard key={l.id} listing={l} index={i} focused={focusId === l.id} onBuy={() => buy(l)} />
+                ))}
+              </ul>
+            )}
+
+            {/* Trust strip */}
+            <div className="grid gap-3 pt-2 sm:grid-cols-3">
+              <Trust icon={<ShieldCheck size={18} />} title="Verified before listing" text="Every account is checked by our team." />
+              <Trust icon={<Lock size={18} />} title="Secure checkout" text="Paystack, Ercas Pay or your wallet." />
+              <Trust icon={<CheckCircle2 size={18} />} title="Instant delivery" text="Login details appear in My Accounts." />
+            </div>
+          </>
+        ) : (
+          <SellPanel signedIn={signedIn} />
         )}
       </div>
 
-      {/* Payment Modal */}
-      {showPayment && selectedAccount && user && (
+      {checkout && (
         <CheckoutModal
-          account={selectedAccount}
-          onPurchased={handlePurchased}
-          onClose={handlePaymentCancel}
+          account={{ id: checkout.id, platform: platformName(checkout.platform), price_cents: checkout.price_cents }}
+          onPurchased={(id) => setListings((all) => all.filter((l) => l.id !== id))}
+          onClose={() => setCheckout(null)}
         />
       )}
     </DashboardLayout>
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* Buy view pieces                                                     */
+/* ------------------------------------------------------------------ */
+
+function PlatformChip({ active, onClick, label, count, logo }: { active: boolean; onClick: () => void; label: string; count: number; logo?: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+        active ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+      }`}
+    >
+      {logo}
+      {label}
+      <span className={`rounded-md px-1.5 py-0.5 text-[10px] ${active ? "bg-glass/20 text-white" : "bg-slate-100 text-slate-500"}`}>{count}</span>
+    </button>
+  );
+}
+
+function FilterSelect({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: readonly { id: string; name: string }[] }) {
+  return (
+    <label className="block min-w-0">
+      <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="app-input w-full px-3 font-medium">
+        {options.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function ListingCard({ listing: l, index, focused, onBuy }: { listing: MarketListing; index: number; focused: boolean; onBuy: () => void }) {
+  const ref = useRef<HTMLLIElement>(null);
+  const c = country(l.country);
+  const type = accountTypeName(l.account_type);
+
+  useEffect(() => {
+    if (focused) ref.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [focused]);
+
+  return (
+    <motion.li
+      ref={ref}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: Math.min(index, 10) * 0.03 }}
+      className={`group relative overflow-hidden rounded-2xl border bg-white transition hover:-translate-y-0.5 hover:shadow-[0_12px_30px_rgb(15_35_65/0.10)] ${
+        focused ? "border-blue-400 ring-4 ring-blue-500/15" : l.is_hot ? "border-orange-200" : "border-slate-200"
+      }`}
+    >
+      {l.is_hot && <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-orange-400 to-rose-500" />}
+
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 p-4 sm:p-5 md:grid-cols-[auto_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:gap-x-6">
+        {/* Logo + type */}
+        <PlatformLogo platform={l.platform} size="lg" />
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="truncate text-base font-bold tracking-tight text-slate-900">{type ? `${type} account` : `${platformName(l.platform)} account`}</h3>
+            {l.verified && <BadgeCheck size={17} className="shrink-0 text-blue-600" aria-label="Verified" />}
+            {l.is_hot && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-orange-500 to-rose-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white shadow-sm shadow-orange-500/30">
+                <span aria-hidden>🔥</span> Hot
+              </span>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs font-medium text-slate-500">{platformName(l.platform)}</p>
+        </div>
+
+        {/* Country + followers: side by side on mobile, their own columns on desktop */}
+        <div className="col-span-2 grid grid-cols-2 gap-4 md:contents">
+        <Stat label="Country">
+          {c ? (
+            <>
+              <MapPin size={14} className="text-slate-400" /> {c.name}
+            </>
+          ) : (
+            <><MapPin size={14} className="text-slate-400" /> <span className="text-slate-500">Worldwide</span></>
+          )}
+        </Stat>
+
+        {/* Followers */}
+        <Stat label="Followers">
+          <Users size={14} className="text-slate-400" /> {compactNumber(l.followers_count)}
+        </Stat>
+        </div>
+
+        {/* Price + buy */}
+        <div className="col-span-2 flex items-center justify-between gap-4 border-t border-slate-100 pt-3 md:col-span-1 md:flex-col md:items-end md:border-0 md:pt-0">
+          <p className="text-xl font-extrabold tabular-nums tracking-tight text-slate-900">{formatNaira(l.price_cents)}</p>
+          <button
+            onClick={onBuy}
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-blue-600/30 transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/30"
+          >
+            Buy now <ArrowRight size={15} className="transition group-hover:translate-x-0.5" />
+          </button>
+        </div>
+      </div>
+    </motion.li>
+  );
+}
+
+function Stat({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
+      <p className="mt-1 flex items-center gap-1.5 truncate text-sm font-semibold text-slate-800">{children}</p>
+    </div>
+  );
+}
+
+function EmptyState({ icon, title, text, action }: { icon: React.ReactNode; title: string; text: string; action?: React.ReactNode }) {
+  return (
+    <div className="app-surface flex flex-col items-center gap-2 px-6 py-14 text-center">
+      <span className="grid h-12 w-12 place-items-center rounded-2xl bg-slate-100 text-slate-500">{icon}</span>
+      <p className="mt-1 text-sm font-bold text-slate-900">{title}</p>
+      <p className="max-w-sm text-xs leading-5 text-slate-500">{text}</p>
+      {action && <div className="mt-2">{action}</div>}
+    </div>
+  );
+}
+
+function Trust({ icon, title, text }: { icon: React.ReactNode; title: string; text: string }) {
+  return (
+    <div className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white/60 p-4">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600">{icon}</span>
+      <div>
+        <p className="text-sm font-semibold text-slate-900">{title}</p>
+        <p className="text-xs text-slate-500">{text}</p>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Sell view                                                           */
+/* ------------------------------------------------------------------ */
+
+const EMPTY_SELL_FORM = {
+  platform: "",
+  username: "",
+  accountType: "",
+  country: "",
+  followersCount: "",
+  verified: false,
+  price: "",
+  description: "",
+  email: "",
+  password: "",
+  recoveryEmail: "",
+};
+
+function SellPanel({ signedIn }: { signedIn: boolean | null }) {
+  const [form, setForm] = useState(EMPTY_SELL_FORM);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+
+  const set = <K extends keyof typeof EMPTY_SELL_FORM>(key: K, value: (typeof EMPTY_SELL_FORM)[K]) => setForm((f) => ({ ...f, [key]: value }));
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form.platform) {
+      setError("Choose the platform of the account you're selling");
+      return;
+    }
+    setSubmitting(true);
+    setError("");
+    try {
+      const res = await fetch("/api/listings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok || !result.success) throw new Error(result.error || "Could not submit your listing");
+      setDone(true);
+      setForm(EMPTY_SELL_FORM);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not submit your listing");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (signedIn === false) {
+    return (
+      <EmptyState
+        icon={<Lock size={22} />}
+        title="Sign in to sell an account"
+        text="Create a free account or sign in to list your social media account on the marketplace."
+        action={
+          <Link href="/login" className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">
+            Sign in <ArrowRight size={15} />
+          </Link>
+        }
+      />
+    );
+  }
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <AnimatePresence mode="wait">
+        {done ? (
+          <motion.section key="done" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="app-surface flex flex-col items-center px-6 py-14 text-center">
+            <span className="grid h-16 w-16 place-items-center rounded-full bg-emerald-50 text-emerald-600 ring-8 ring-emerald-50/60">
+              <MailCheck size={28} />
+            </span>
+            <h2 className="mt-5 text-lg font-extrabold tracking-tight text-slate-900">Listing submitted for review</h2>
+            <p className="mt-2 max-w-sm text-sm leading-6 text-slate-600">
+              We&apos;ve sent you a confirmation email. Our team will review your account, usually within 24 hours, and email you as soon as it&apos;s live.
+            </p>
+            <button onClick={() => setDone(false)} className="mt-6 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+              List another account
+            </button>
+          </motion.section>
+        ) : (
+          <motion.form key="form" onSubmit={submit} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="app-surface space-y-7 p-5 sm:p-6">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">List your account</h2>
+              <p className="text-xs text-slate-500">Buyers see the platform, type, country, followers and price. Login details stay private until someone pays.</p>
+            </div>
+
+            {/* Platform */}
+            <fieldset>
+              <legend className="mb-2 text-xs font-semibold text-slate-700">Platform</legend>
+              <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
+                {PLATFORMS.map((p) => {
+                  const active = form.platform === p.id;
+                  return (
+                    <button
+                      type="button"
+                      key={p.id}
+                      onClick={() => set("platform", p.id)}
+                      aria-pressed={active}
+                      className={`flex flex-col items-center gap-1.5 rounded-xl border p-2.5 transition ${
+                        active ? "border-blue-500 bg-blue-50 ring-2 ring-blue-500/20" : "border-slate-200 hover:border-slate-300"
+                      }`}
+                    >
+                      <PlatformLogo platform={p.id} size="sm" />
+                      <span className="w-full truncate text-center text-[10px] font-medium text-slate-600">{p.name.split(" ")[0]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            {/* Account details */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SellField label="Username">
+                <input className="app-input w-full px-3" value={form.username} onChange={(e) => set("username", e.target.value)} placeholder="@handle" required />
+              </SellField>
+              <SellField label="Followers">
+                <input className="app-input w-full px-3" inputMode="numeric" value={form.followersCount} onChange={(e) => set("followersCount", e.target.value.replace(/[^\d,]/g, ""))} placeholder="e.g. 12,500" required />
+              </SellField>
+              <SellField label="Account type">
+                <select className="app-input w-full px-3" value={form.accountType} onChange={(e) => set("accountType", e.target.value)} required>
+                  <option value="">Select type</option>
+                  {ACCOUNT_TYPES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </SellField>
+              <SellField label="Country">
+                <select className="app-input w-full px-3" value={form.country} onChange={(e) => set("country", e.target.value)} required>
+                  <option value="">Select country</option>
+                  {COUNTRIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </SellField>
+              <SellField label="Asking price (₦)">
+                <input className="app-input w-full px-3" inputMode="decimal" value={form.price} onChange={(e) => set("price", e.target.value.replace(/[^\d.,]/g, ""))} placeholder="e.g. 25,000" required />
+              </SellField>
+              <div className="flex items-end">
+                <label className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5 hover:border-slate-300">
+                  <input type="checkbox" checked={form.verified} onChange={(e) => set("verified", e.target.checked)} className="h-4 w-4 rounded border-slate-300 accent-blue-600" />
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <BadgeCheck size={15} className="text-blue-600" /> Verified account
+                  </span>
+                </label>
+              </div>
+            </div>
+            <SellField label="Description" optional>
+              <textarea className="app-input w-full resize-none px-3 py-2.5" rows={3} value={form.description} onChange={(e) => set("description", e.target.value)} placeholder="Niche, audience, account age, anything that makes it valuable" />
+            </SellField>
+
+            {/* Credentials */}
+            <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+              <div className="flex items-center gap-2">
+                <Lock size={15} className="text-slate-500" />
+                <p className="text-xs font-semibold text-slate-700">Login details</p>
+                <span className="text-[11px] text-slate-500">· kept private, only revealed to the buyer after payment</span>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <SellField label="Login email">
+                  <input className="app-input w-full px-3" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} required autoComplete="off" />
+                </SellField>
+                <SellField label="Password">
+                  <div className="relative">
+                    <input className="app-input w-full pl-3 pr-10" type={showPassword ? "text" : "password"} value={form.password} onChange={(e) => set("password", e.target.value)} required autoComplete="new-password" />
+                    <button type="button" onClick={() => setShowPassword((s) => !s)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-600" aria-label={showPassword ? "Hide password" : "Show password"}>
+                      {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+                </SellField>
+                <SellField label="Recovery email" optional>
+                  <input className="app-input w-full px-3" type="email" value={form.recoveryEmail} onChange={(e) => set("recoveryEmail", e.target.value)} autoComplete="off" />
+                </SellField>
+              </div>
+            </div>
+
+            {error && (
+              <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm text-rose-700">
+                <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white shadow-sm shadow-blue-600/30 transition hover:bg-blue-700 disabled:opacity-60"
+            >
+              {submitting ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />}
+              {submitting ? "Submitting…" : "Submit for review"}
+            </button>
+          </motion.form>
+        )}
+      </AnimatePresence>
+
+      <aside className="space-y-4">
+        <div className="app-surface p-5">
+          <h3 className="text-sm font-bold text-slate-900">How selling works</h3>
+          <ol className="mt-4 space-y-4">
+            {[
+              ["Submit your account", "Share the details and your asking price."],
+              ["We review it", "Our team checks the login, usually within 24 hours."],
+              ["It goes live", "You get an email the moment buyers can see it."],
+              ["Get paid", "We contact you once it sells."],
+            ].map(([title, text], i) => (
+              <li key={title} className="flex gap-3">
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-blue-600 text-[11px] font-bold text-white">{i + 1}</span>
+                <div>
+                  <p className="text-xs font-semibold text-slate-800">{title}</p>
+                  <p className="text-xs text-slate-500">{text}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer" className="app-surface flex items-center gap-3 p-4 transition hover:border-emerald-300">
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#25D366] text-white">
+            <MessageCircle size={18} />
+          </span>
+          <span className="flex-1">
+            <span className="block text-sm font-semibold text-slate-900">Questions about selling?</span>
+            <span className="block text-xs text-slate-500">Chat with us on WhatsApp</span>
+          </span>
+          <ArrowRight size={16} className="text-slate-400" />
+        </a>
+      </aside>
+    </div>
+  );
+}
+
+function SellField({ label, optional, children }: { label: string; optional?: boolean; children: React.ReactNode }) {
+  return (
+    <label className="block min-w-0">
+      <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+        {label} {optional && <span className="font-normal text-slate-400">(optional)</span>}
+      </span>
+      {children}
+    </label>
+  );
+}
+

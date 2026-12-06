@@ -405,58 +405,8 @@ export async function getCustomers(filters?: {
   return data;
 }
 
-// Create Order
-export async function createOrder(orderData: {
-  account_id: string;
-  amount_naira: number;
-  currency?: string;
-  payment_method?: string;
-  payment_reference?: string;
-}) {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('User not authenticated');
-
-  const { data, error } = await supabase
-    .from('orders')
-    .insert({
-      customer_id: user.id,
-      order_number: `ORD-${new Date().toISOString().slice(0,10).replace(/-/g,'')}-${Math.floor(Math.random() * 10000).toString().padStart(4, '0')}`,
-      account_id: orderData.account_id,
-      amount_cents: orderData.amount_naira * 100, // Convert Naira to cents
-      currency: orderData.currency || 'NGN',
-      payment_method: orderData.payment_method,
-      payment_reference: orderData.payment_reference,
-    })
-    .select()
-    .single();
-
-  if (error) throw error;
-  
-  // Create revenue record
-  if (data) {
-    await supabase.from('revenue').insert({
-      order_id: data.id,
-      amount_cents: orderData.amount_naira * 100, // Convert Naira to cents for storage
-      currency: orderData.currency || 'NGN',
-      date: new Date().toISOString().split('T')[0],
-    });
-  }
-  
-  return data;
-}
-
-// Update Account Status
-export async function updateAccountStatus(accountId: string, status: 'available' | 'reserved' | 'sold' | 'removed') {
-  const { data, error } = await supabase
-    .from('accounts')
-    .update({ status })
-    .eq('id', accountId)
-    .select()
-    .single();
-
-  if (error) throw error;
-  return data;
-}
+// Listing create/edit/delete and order creation are server-only now:
+// see /api/admin/listings, /api/listings and /api/checkout.
 
 // Get User Profile
 export async function getUserProfile() {
@@ -491,142 +441,6 @@ export async function updateUserProfile(updates: {
 
   if (error) throw error;
   return data;
-}
-
-// Create Account
-export async function createAccount(accountData: {
-  platform: string;
-  username: string;
-  email: string;
-  password?: string;
-  phone?: string;
-  two_fa_link?: string;
-  price_cents: number;
-  currency?: string;
-  description?: string;
-}) {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('User not authenticated');
-
-  const { data, error } = await supabase
-    .from('accounts')
-    .insert({
-      seller_id: user.id,
-      status: 'available',
-      currency: accountData.currency || 'NGN',
-      ...accountData,
-    })
-    .select()
-    .single();
-
-  if (error) throw error;
-  return data;
-}
-
-// Update Account
-export async function updateAccount(accountId: string, updates: {
-  platform?: string;
-  username?: string;
-  email?: string;
-  password?: string;
-  phone?: string;
-  two_fa_link?: string;
-  price_cents?: number;
-  currency?: string;
-  description?: string;
-  status?: 'available' | 'reserved' | 'sold' | 'removed';
-}) {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('User not authenticated');
-
-  // Get user role
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  const role = profile?.role || 'customer';
-
-  let query = supabase
-    .from('accounts')
-    .update(updates)
-    .eq('id', accountId);
-
-  // Filter based on role
-  if (role === 'seller') {
-    // Sellers can only update their own accounts
-    query = query.eq('seller_id', user.id);
-  }
-  // Admin can update all accounts (no filter)
-  // Customers cannot update accounts
-  if (role === 'customer') {
-    throw new Error('Unauthorized: Customers cannot update accounts');
-  }
-
-  const { data, error } = await query.select().single();
-
-  if (error) throw error;
-  return data;
-}
-
-// Delete Account
-export async function deleteAccount(accountId: string) {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('User not authenticated');
-
-  // Get user role
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  const role = profile?.role || 'customer';
-
-  // Customers cannot delete accounts
-  if (role === 'customer') {
-    throw new Error('Unauthorized: Customers cannot delete accounts');
-  }
-
-  // Check if account has associated orders
-  const { count: orderCount } = await supabase
-    .from('orders')
-    .select('*', { count: 'exact', head: true })
-    .eq('account_id', accountId);
-
-  if (orderCount && orderCount > 0) {
-    // Auto-mark as removed instead of deleting
-    let updateQuery = supabase
-      .from('accounts')
-      .update({ status: 'removed' })
-      .eq('id', accountId);
-
-    // Filter based on role
-    if (role === 'seller') {
-      updateQuery = updateQuery.eq('seller_id', user.id);
-    }
-
-    const { error } = await updateQuery;
-    if (error) throw error;
-    return; // Successfully marked as removed
-  }
-
-  let query = supabase
-    .from('accounts')
-    .delete()
-    .eq('id', accountId);
-
-  // Filter based on role
-  if (role === 'seller') {
-    // Sellers can only delete their own accounts
-    query = query.eq('seller_id', user.id);
-  }
-  // Admin can delete all accounts (no filter)
-
-  const { error } = await query;
-
-  if (error) throw error;
 }
 
 // Update Customer Status
@@ -746,66 +560,20 @@ export async function deleteOrder(orderId: string) {
   if (error) throw error;
 }
 
-// Update Order Status
-export async function updateOrderStatus(orderId: string, status: 'completed' | 'pending' | 'processing' | 'failed' | 'refunded') {
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('User not authenticated');
-
-  // Get user role
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  const role = profile?.role || 'customer';
-
-  // Only admins can update order status
-  if (role !== 'admin') {
-    throw new Error('Unauthorized: Admin access required');
-  }
-
-  const { data, error } = await supabase
-    .from('orders')
-    .update({ status })
-    .eq('id', orderId)
-    .select()
-    .single();
-
-  if (error) throw error;
-
-  // If order is being completed, create revenue record and mark account as sold
-  if (status === 'completed') {
-    const { data: order } = await supabase
-      .from('orders')
-      .select('account_id, amount_cents')
-      .eq('id', orderId)
-      .single();
-
-    if (order) {
-      // Create revenue record
-      await supabase.from('revenue').insert({
-        order_id: orderId,
-        amount_cents: order.amount_cents,
-        currency: 'NGN',
-        date: new Date().toISOString().split('T')[0],
-      });
-
-      // Mark account as sold
-      await supabase
-        .from('accounts')
-        .update({ status: 'sold' })
-        .eq('id', order.account_id);
-
-      // Update delivery status
-      await supabase
-        .from('orders')
-        .update({ delivery_status: 'delivered' })
-        .eq('id', orderId);
-    }
-  }
-
-  return data;
+// Update Order Status (admin): goes through the server so approval is atomic and can never double-sell.
+export async function updateOrderStatus(orderId: string, status: "completed" | "failed") {
+  const { data: auth } = await supabase.auth.getSession();
+  const res = await fetch("/api/admin/orders", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(auth.session ? { Authorization: `Bearer ${auth.session.access_token}` } : {}),
+    },
+    body: JSON.stringify({ orderId, action: status === "completed" ? "approve" : "reject" }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) throw new Error(json.error || "Could not update order");
+  return json as { success: true; status: string; message?: string };
 }
 
 // Get Admin Analytics

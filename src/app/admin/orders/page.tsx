@@ -41,12 +41,12 @@ export default function AdminOrdersPage() {
 
   const handleApprove = async (orderId: string) => {
     try {
-      await updateOrderStatus(orderId, 'completed');
-      alert('Order approved successfully!');
+      const result = await updateOrderStatus(orderId, 'completed');
+      alert(result.message || 'Order approved: the customer can now see the login details.');
       loadOrders();
     } catch (error) {
       console.error('Error approving order:', error);
-      alert('Failed to approve order');
+      alert(error instanceof Error ? error.message : 'Failed to approve order');
     }
   };
 
@@ -57,7 +57,7 @@ export default function AdminOrdersPage() {
       loadOrders();
     } catch (error) {
       console.error('Error rejecting order:', error);
-      alert('Failed to reject order');
+      alert(error instanceof Error ? error.message : 'Failed to reject order');
     }
   };
 

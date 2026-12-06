@@ -65,56 +65,30 @@ function orderNumber() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Wallet                                                              */
+/* Database functions (see supabase/migrations/20261206_*.sql)         */
+/* Every money movement runs inside one Postgres transaction, so a     */
+/* crash can never take money without delivering, and an account can   */
+/* never be sold twice.                                                */
 /* ------------------------------------------------------------------ */
 
-/**
- * Atomically adds `deltaKobo` (may be negative) to a user's wallet using
- * optimistic concurrency, so concurrent credits/debits can't be lost.
- */
-export async function adjustWallet(db: SupabaseClient, userId: string, deltaKobo: number) {
-  for (let attempt = 0; attempt < 6; attempt++) {
-    const { data: wallet, error } = await db
-      .from("wallets")
-      .select("id, balance_cents")
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (error) throw error;
+const RPC_ERRORS: Record<string, [string, number]> = {
+  INSUFFICIENT_FUNDS: ["Insufficient wallet balance", 400],
+  ACCOUNT_NOT_FOUND: ["Account not found", 404],
+  ACCOUNT_UNAVAILABLE: ["This account is no longer available", 409],
+  INVALID_PRICE: ["This account has no valid price", 400],
+};
 
-    if (!wallet) {
-      if (deltaKobo < 0) throw new PaymentError("Insufficient wallet balance");
-      const { error: insertError } = await db
-        .from("wallets")
-        .insert({ user_id: userId, balance_cents: deltaKobo, currency: "NGN" });
-      if (!insertError) {
-        await syncProfileBalance(db, userId, deltaKobo);
-        return deltaKobo;
-      }
-      if (insertError.code === "23505") continue; // created concurrently — retry as update
-      throw insertError;
-    }
+async function callRpc<T>(db: SupabaseClient, fn: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await db.rpc(fn, args);
+  if (!error) return data as T;
 
-    const next = wallet.balance_cents + deltaKobo;
-    if (next < 0) throw new PaymentError("Insufficient wallet balance");
-
-    const { data: updated, error: updateError } = await db
-      .from("wallets")
-      .update({ balance_cents: next })
-      .eq("id", wallet.id)
-      .eq("balance_cents", wallet.balance_cents)
-      .select("id");
-    if (updateError) throw updateError;
-    if (updated && updated.length > 0) {
-      await syncProfileBalance(db, userId, next);
-      return next;
-    }
+  const known = Object.keys(RPC_ERRORS).find((code) => error.message?.includes(code));
+  if (known) throw new PaymentError(RPC_ERRORS[known][0], RPC_ERRORS[known][1]);
+  if (error.code === "PGRST202" || error.code === "42883") {
+    console.error(`[payments] database function ${fn} is missing: run supabase/migrations/20261206_atomic_payments_and_listings.sql`);
+    throw new PaymentError("Payments are temporarily unavailable. Please try again shortly.", 503);
   }
-  throw new PaymentError("Your wallet is busy, please try again", 409);
-}
-
-async function syncProfileBalance(db: SupabaseClient, userId: string, balance: number) {
-  // Mirror column kept for older UI; the wallets table is the source of truth.
-  await db.from("profiles").update({ wallet_balance_cents: balance }).eq("id", userId);
+  throw error;
 }
 
 /* ------------------------------------------------------------------ */
@@ -126,89 +100,31 @@ export type SettleOutcome =
   | { status: "refunded"; kind: PaymentKind; amountKobo: number }
   | { status: "pending" | "failed"; kind?: PaymentKind; amountKobo?: number; message?: string };
 
+interface RpcOutcome {
+  status: "success" | "refunded" | "pending" | "failed";
+  amount?: number;
+  message?: string;
+}
+
+function toOutcome(kind: PaymentKind, result: RpcOutcome): SettleOutcome {
+  if (result.status === "success" || result.status === "refunded") {
+    return { status: result.status, kind, amountKobo: result.amount ?? 0 };
+  }
+  return { status: result.status, kind, message: result.message };
+}
+
+/** Marks a deposit completed and credits the wallet in one transaction. */
 export async function completeDeposit(db: SupabaseClient, depositId: string, paidKobo: number): Promise<SettleOutcome> {
-  const { data: deposit } = await db.from("deposits").select("*").eq("id", depositId).maybeSingle();
-  if (!deposit) return { status: "failed", message: "Deposit not found" };
-  if (deposit.status === "completed") return { status: "success", kind: "deposit", amountKobo: deposit.amount_cents };
-  if (paidKobo < deposit.amount_cents) {
-    await db.from("deposits").update({ status: "failed" }).eq("id", deposit.id).eq("status", "pending");
-    return { status: "failed", kind: "deposit", message: "Amount paid is less than the deposit amount" };
-  }
-
-  // Claim the deposit; only the caller that flips pending -> completed credits the wallet.
-  const { data: claimed } = await db
-    .from("deposits")
-    .update({ status: "completed" })
-    .eq("id", deposit.id)
-    .neq("status", "completed")
-    .select("id");
-  if (claimed && claimed.length > 0) {
-    await adjustWallet(db, deposit.user_id, deposit.amount_cents);
-  }
-  return { status: "success", kind: "deposit", amountKobo: deposit.amount_cents };
+  const result = await callRpc<RpcOutcome>(db, "complete_deposit", { p_deposit: depositId, p_paid: paidKobo });
+  return toOutcome("deposit", result);
 }
 
+/** Delivers a paid order, or credits the wallet if the account was sold in the meantime. */
 export async function fulfillOrder(db: SupabaseClient, orderId: string, paidKobo: number): Promise<SettleOutcome> {
-  const { data: order } = await db.from("orders").select("*").eq("id", orderId).maybeSingle();
-  if (!order) return { status: "failed", message: "Order not found" };
-  if (order.status === "completed") return { status: "success", kind: "order", amountKobo: order.amount_cents };
-  if (order.status === "refunded") return { status: "refunded", kind: "order", amountKobo: order.amount_cents };
-  // A "failed" order can still be fulfilled if the gateway later confirms payment (e.g. abandoned then completed).
-  if (order.status !== "pending" && order.status !== "failed") return { status: "pending", kind: "order" };
-
-  if (paidKobo < order.amount_cents) {
-    await db.from("orders").update({ status: "failed", notes: "Underpaid" }).eq("id", order.id).eq("status", "pending");
-    return { status: "failed", kind: "order", message: "Amount paid is less than the order amount" };
-  }
-
-  // Claim the order so concurrent callback/webhook don't both fulfil it.
-  const { data: claimed } = await db
-    .from("orders")
-    .update({ status: "processing" })
-    .eq("id", order.id)
-    .eq("status", order.status)
-    .select("id");
-  if (!claimed || claimed.length === 0) return settledOrderState(db, order.id);
-
-  const { data: account } = await db
-    .from("accounts")
-    .update({ status: "sold" })
-    .eq("id", order.account_id)
-    .in("status", ["available", "reserved"])
-    .select("id, platform");
-
-  if (!account || account.length === 0) {
-    // Someone else bought it first — never lose the customer's money.
-    await adjustWallet(db, order.customer_id, order.amount_cents);
-    await db
-      .from("orders")
-      .update({ status: "refunded", notes: "Account was sold before payment confirmed. Amount credited to wallet." })
-      .eq("id", order.id);
-    return { status: "refunded", kind: "order", amountKobo: order.amount_cents };
-  }
-
-  await db.from("orders").update({ status: "completed", delivery_status: "delivered" }).eq("id", order.id);
-  await recordRevenue(db, order.id, order.amount_cents, account[0].platform);
-  return { status: "success", kind: "order", amountKobo: order.amount_cents };
+  const result = await callRpc<RpcOutcome>(db, "fulfill_order", { p_order: orderId, p_paid: paidKobo });
+  return toOutcome("order", result);
 }
 
-async function settledOrderState(db: SupabaseClient, orderId: string): Promise<SettleOutcome> {
-  const { data } = await db.from("orders").select("status, amount_cents").eq("id", orderId).maybeSingle();
-  if (data?.status === "completed") return { status: "success", kind: "order", amountKobo: data.amount_cents };
-  if (data?.status === "refunded") return { status: "refunded", kind: "order", amountKobo: data.amount_cents };
-  return { status: "pending", kind: "order" };
-}
-
-async function recordRevenue(db: SupabaseClient, orderId: string, amountKobo: number, platform?: string) {
-  const { error } = await db.from("revenue").insert({
-    order_id: orderId,
-    amount_cents: amountKobo,
-    currency: "NGN",
-    platform: platform ?? null,
-    date: new Date().toISOString().split("T")[0],
-  });
-  if (error) console.error("Revenue record failed:", error.message);
-}
 
 export async function completeWebsitePurchase(db: SupabaseClient, purchaseId: string, paidKobo: number): Promise<SettleOutcome> {
   const { data: purchase } = await db.from("purchases").select("*").eq("id", purchaseId).maybeSingle();
@@ -313,9 +229,16 @@ export async function verifyAndSettle(db: SupabaseClient, record: PaymentRecord)
     return { status: failed ? "failed" : "pending", kind: record.kind };
   }
 
-  if (record.kind === "deposit") return completeDeposit(db, record.id, verified.amountKobo);
-  if (record.kind === "order") return fulfillOrder(db, record.id, verified.amountKobo);
-  return completeWebsitePurchase(db, record.id, verified.amountKobo);
+  try {
+    if (record.kind === "deposit") return await completeDeposit(db, record.id, verified.amountKobo);
+    if (record.kind === "order") return await fulfillOrder(db, record.id, verified.amountKobo);
+    return await completeWebsitePurchase(db, record.id, verified.amountKobo);
+  } catch (error) {
+    // The settle step runs in a transaction, so nothing was half-applied: report pending and let
+    // the callback page / webhook / reconcile retry.
+    console.error(`[payments] settle failed for ${record.kind} ${record.id}:`, error);
+    return { status: "pending", kind: record.kind, message: "We could not confirm this payment yet" };
+  }
 }
 
 /**
@@ -519,6 +442,7 @@ export async function startWebsiteCheckout(request: Request, user: User, provide
   const db = createAdminClient();
   const { data: website } = await db.from("websites").select("id, price_kobo, is_published").eq("id", websiteId).maybeSingle();
   if (!website || !website.is_published) throw new PaymentError("Website not found", 404);
+  if (!website.price_kobo || website.price_kobo <= 0) throw new PaymentError("This item has no valid price", 400);
 
   const { data: existing } = await db
     .from("purchases")
@@ -550,7 +474,7 @@ export async function startWebsiteCheckout(request: Request, user: User, provide
       description: "TrustedAccounts website purchase",
       metadata: { kind: "purchase", purchase_id: purchaseId, user_id: user.id, website_id: String(website.id) },
     });
-    await db
+    const { error: refError } = await db
       .from("purchases")
       .update(
         provider === "ercas"
@@ -558,6 +482,8 @@ export async function startWebsiteCheckout(request: Request, user: User, provide
           : { paystack_reference: started.providerReference, ercas_reference: null, status: "pending", amount_kobo: website.price_kobo }
       )
       .eq("id", purchaseId!);
+    // Without the stored reference the payment could never be confirmed: don't send the user to pay.
+    if (refError) throw refError;
     return { checkoutUrl: started.checkoutUrl };
   } catch (err) {
     console.error("[payments] gateway init failed:", err);
@@ -569,62 +495,16 @@ export async function startWebsiteCheckout(request: Request, user: User, provide
 /* Wallet purchase                                                     */
 /* ------------------------------------------------------------------ */
 
+/** Debit, order, sale and revenue happen in one database transaction: all or nothing. */
 export async function purchaseWithWallet(user: User, accountId: string) {
   const db = createAdminClient();
-  const { data: account } = await db
-    .from("accounts")
-    .select("id, platform, price_cents, status")
-    .eq("id", accountId)
-    .maybeSingle();
-  if (!account) throw new PaymentError("Account not found", 404);
-  if (account.status !== "available") throw new PaymentError("This account is no longer available", 409);
-
-  // 1. Reserve the account so two buyers can't both get it.
-  const { data: reserved } = await db
-    .from("accounts")
-    .update({ status: "reserved" })
-    .eq("id", account.id)
-    .eq("status", "available")
-    .select("id");
-  if (!reserved || reserved.length === 0) throw new PaymentError("This account is no longer available", 409);
-
-  const release = () => db.from("accounts").update({ status: "available" }).eq("id", account.id).eq("status", "reserved");
-
-  // 2. Debit the wallet (fails cleanly on insufficient funds).
-  try {
-    await adjustWallet(db, user.id, -account.price_cents);
-  } catch (err) {
-    await release();
-    throw err;
-  }
-
-  // 3. Create the order; refund on failure.
-  const { data: order, error } = await db
-    .from("orders")
-    .insert({
-      order_number: orderNumber(),
-      customer_id: user.id,
-      account_id: account.id,
-      amount_cents: account.price_cents,
-      currency: "NGN",
-      status: "completed",
-      delivery_status: "delivered",
-      payment_method: "wallet",
-      payment_reference: newReference("WAL"),
-    })
-    .select("id")
-    .single();
-
-  if (error || !order) {
-    console.error("[payments] wallet order insert failed:", error);
-    await adjustWallet(db, user.id, account.price_cents);
-    await release();
-    throw new PaymentError("Could not complete purchase. Your wallet was not charged.", 500);
-  }
-
-  await db.from("accounts").update({ status: "sold" }).eq("id", account.id);
-  await recordRevenue(db, order.id, account.price_cents, account.platform);
-  return { orderId: order.id };
+  const result = await callRpc<{ order_id: string }>(db, "purchase_with_wallet", {
+    p_user: user.id,
+    p_account: accountId,
+    p_order_number: orderNumber(),
+    p_reference: newReference("WAL"),
+  });
+  return { orderId: result.order_id };
 }
 
 export async function isAdmin(userId: string) {

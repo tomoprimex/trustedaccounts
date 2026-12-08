@@ -237,6 +237,52 @@ export function listingRejectedEmail(listing: ListingSummary, sellerName: string
   };
 }
 
+/** To admins: a Trust Coin order was paid and needs manual fulfilment (send tokens from phone). */
+export function trustCoinOrderEmail(
+  order: { id: string; coin_type: string; amount: number | string; wallet_address: string; amount_kobo: number },
+  buyer: { name: string; email: string } | null
+) {
+  const amount = Number(order.amount);
+  const formattedAmount = `${coinAmount(amount)} ${order.coin_type}`;
+  const paidNaira = formatNaira(order.amount_kobo);
+  const buyerLine = buyer
+    ? `${esc(buyer.name)} (<a href="mailto:${esc(buyer.email)}" style="color:#1e65f3">${esc(buyer.email)}</a>)`
+    : "Unknown buyer";
+
+  const rows: [string, string][] = [
+    ["Coin", order.coin_type],
+    ["Amount", formattedAmount],
+    ["Destination wallet", order.wallet_address],
+    ["Paid", paidNaira],
+    ["Buyer", buyerLine],
+    ["Order ID", order.id],
+  ];
+  const table = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0 8px;border:1px solid #e2e8f0;border-radius:12px;border-collapse:separate;overflow:hidden">
+${rows
+  .map(
+    ([k, v], i) =>
+      `<tr><td style="padding:10px 14px;font-size:12px;color:#64748b;width:38%;${i ? "border-top:1px solid #f1f5f9;" : ""}">${esc(k)}</td><td style="padding:10px 14px;font-size:13px;font-weight:600;color:#0f172a;${i ? "border-top:1px solid #f1f5f9;" : ""}">${v}</td></tr>`
+  )
+  .join("\n")}
+</table>`;
+
+  return {
+    subject: `Trust Coin order paid: ${formattedAmount} → ${order.wallet_address.slice(0, 8)}…`,
+    html: layout({
+      preheader: `${formattedAmount} paid with ${paidNaira}. Send the tokens to the wallet below.`,
+      eyebrow: "Trust Coins · Paid · Needs fulfilment",
+      title: "Send the tokens",
+      body: `<p style="margin:0">A Trust Coin order was paid. Send <strong>${esc(formattedAmount)}</strong> to the destination wallet, then mark the order completed in the admin panel.</p>${table}`,
+      cta: { href: `${site()}/admin`, label: "Open admin" },
+    }),
+    text: `Trust Coin order paid — send tokens manually.\n\nCoin: ${order.coin_type}\nAmount: ${formattedAmount}\nWallet: ${order.wallet_address}\nPaid: ${paidNaira}\nBuyer: ${buyer ? `${buyer.name} <${buyer.email}>` : "unknown"}\nOrder ID: ${order.id}`,
+  };
+}
+
+function coinAmount(value: number) {
+  return Number.isInteger(value) ? String(value) : value.toString();
+}
+
 /** To a user who asked to reset their password. The link signs them in once and opens /reset-password. */
 export function passwordResetEmail(name: string, resetUrl: string) {
   return {

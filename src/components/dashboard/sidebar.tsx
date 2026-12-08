@@ -5,13 +5,14 @@ import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { ChevronRight, LayoutDashboard, LogOut, Menu, Package, Settings, Store, Users, X, ShoppingBag, Wallet, Eye, EyeOff, MessageCircle } from "lucide-react";
+import { ChevronRight, LayoutDashboard, LogOut, Menu, Package, Settings, Store, Users, X, ShoppingBag, Wallet, Eye, EyeOff, MessageCircle, Coins } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { getWalletBalance } from "@/lib/supabase/queries";
 
 const navItems = [
   { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard", id: "dashboard" },
   { icon: Store, label: "Marketplace", href: "/marketplace", id: "marketplace" },
+  { icon: Coins, label: "Trust Coins", href: "/trust-coins", id: "trust-coins" },
   { icon: Package, label: "My Accounts", href: "/dashboard/accounts", id: "accounts" },
   { icon: ShoppingBag, label: "Orders", href: "/dashboard/orders", id: "orders" },
   { icon: Wallet, label: "Wallet", href: "/dashboard/wallet", id: "wallet" },

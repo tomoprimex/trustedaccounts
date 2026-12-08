@@ -6,9 +6,10 @@ import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import * as paystack from "@/lib/paystack";
 import * as ercas from "@/lib/ercas";
+import { priceTrustCoinOrder, type TrustCoinType } from "@/lib/trust-coins";
 
 export type Provider = "paystack" | "ercas";
-export type PaymentKind = "deposit" | "order" | "purchase";
+export type PaymentKind = "deposit" | "order" | "purchase" | "trust_coin";
 
 export const MIN_DEPOSIT_KOBO = 100 * 100; // ₦100
 export const MAX_DEPOSIT_KOBO = 5_000_000 * 100; // ₦5,000,000
@@ -133,6 +134,54 @@ export async function completeDeposit(db: SupabaseClient, depositId: string, pai
   return toOutcome("deposit", result);
 }
 
+/** Emails the admin queue that a Trust Coin order was paid and needs manual fulfilment. */
+async function notifyTrustCoinOrderPaid(db: SupabaseClient, orderId: string) {
+  try {
+    const { data: order } = await db
+      .from("trust_coin_orders")
+      .select("id, coin_type, amount, wallet_address, amount_kobo, user_id")
+      .eq("id", orderId)
+      .maybeSingle();
+    if (!order) return;
+    const { sendEmail, trustCoinOrderEmail, adminRecipients, userContact } = await import("@/lib/email");
+    const buyer = await userContact(db, order.user_id);
+    const recipients = await adminRecipients(db);
+    const message = trustCoinOrderEmail(order, buyer);
+    await Promise.all(recipients.map((to) => sendEmail({ to, ...message })));
+  } catch (emailError) {
+    // Email failure must not fail the payment settlement.
+    console.error("[payments] trust coin notification email failed:", emailError);
+  }
+}
+
+/** Marks a Trust Coin order paid and notifies the admin to send the tokens. */
+export async function settleTrustCoinOrder(db: SupabaseClient, orderId: string, paidKobo: number): Promise<SettleOutcome> {
+  const { data: order } = await db
+    .from("trust_coin_orders")
+    .select("id, user_id, coin_type, amount, wallet_address, amount_kobo, status")
+    .eq("id", orderId)
+    .maybeSingle();
+  if (!order) return { status: "failed", kind: "trust_coin", message: "Order not found" };
+  if (order.status === "paid" || order.status === "processing" || order.status === "completed") {
+    return { status: "success", kind: "trust_coin", amountKobo: order.amount_kobo };
+  }
+  if (paidKobo < order.amount_kobo) {
+    return { status: "failed", kind: "trust_coin", amountKobo: order.amount_kobo, message: "Underpaid" };
+  }
+
+  const { error } = await db
+    .from("trust_coin_orders")
+    .update({ status: "paid" })
+    .eq("id", order.id)
+    .eq("status", "pending");
+  if (error) throw error;
+
+  // Notify the admin queue: they send the tokens manually from their phone.
+  await notifyTrustCoinOrderPaid(db, order.id);
+
+  return { status: "success", kind: "trust_coin", amountKobo: order.amount_kobo };
+}
+
 /** Delivers a paid order, or credits the wallet if the account was sold in the meantime. */
 export async function fulfillOrder(db: SupabaseClient, orderId: string, paidKobo: number): Promise<SettleOutcome> {
   const result = await callRpc<RpcOutcome>(db, "fulfill_order", { p_order: orderId, p_paid: paidKobo });
@@ -199,6 +248,21 @@ export async function findRecordByReference(db: SupabaseClient, reference: strin
       return { kind: "purchase", id: purchase.id, userId: purchase.user_id, provider, providerReference: reference };
     }
   }
+
+  const { data: trustOrder } = await db
+    .from("trust_coin_orders")
+    .select("id, user_id, payment_method, payment_reference")
+    .eq("payment_reference", reference)
+    .maybeSingle();
+  if (trustOrder) {
+    return {
+      kind: "trust_coin",
+      id: trustOrder.id,
+      userId: trustOrder.user_id,
+      provider: trustOrder.payment_method === "ercas" ? "ercas" : "paystack",
+      providerReference: trustOrder.payment_reference ?? reference,
+    };
+  }
   return null;
 }
 
@@ -213,6 +277,16 @@ export async function findRecordById(db: SupabaseClient, kind: PaymentKind, id: 
     const { data } = await db.from("orders").select("id, customer_id, payment_method, payment_reference").eq("id", id).maybeSingle();
     return data
       ? { kind, id: data.id, userId: data.customer_id, provider: data.payment_method === "ercas" ? "ercas" : "paystack", providerReference: data.payment_reference }
+      : null;
+  }
+  if (kind === "trust_coin") {
+    const { data } = await db
+      .from("trust_coin_orders")
+      .select("id, user_id, payment_method, payment_reference")
+      .eq("id", id)
+      .maybeSingle();
+    return data
+      ? { kind, id: data.id, userId: data.user_id, provider: data.payment_method === "ercas" ? "ercas" : "paystack", providerReference: data.payment_reference }
       : null;
   }
   const { data } = await db.from("purchases").select("id, user_id, paystack_reference, ercas_reference").eq("id", id).maybeSingle();
@@ -246,6 +320,7 @@ export async function verifyAndSettle(db: SupabaseClient, record: PaymentRecord)
   try {
     if (record.kind === "deposit") return await completeDeposit(db, record.id, verified.amountKobo);
     if (record.kind === "order") return await fulfillOrder(db, record.id, verified.amountKobo);
+    if (record.kind === "trust_coin") return await settleTrustCoinOrder(db, record.id, verified.amountKobo);
     return await completeWebsitePurchase(db, record.id, verified.amountKobo);
   } catch (error) {
     // The settle step runs in a transaction, so nothing was half-applied: report pending and let
@@ -312,6 +387,8 @@ async function markFailed(db: SupabaseClient, record: PaymentRecord) {
     await db.from("deposits").update({ status: "failed" }).eq("id", record.id).eq("status", "pending");
   } else if (record.kind === "order") {
     await db.from("orders").update({ status: "failed" }).eq("id", record.id).eq("status", "pending");
+  } else if (record.kind === "trust_coin") {
+    await db.from("trust_coin_orders").update({ status: "failed" }).eq("id", record.id).eq("status", "pending");
   }
 }
 
@@ -449,6 +526,93 @@ export async function startAccountCheckout(request: Request, user: User, provide
     await db.from("orders").update({ status: "failed" }).eq("id", order.id);
     console.error("[payments] gateway init failed:", err);
     throw new PaymentError("Payment provider is unavailable. Please try again or use another method.", 502);
+  }
+}
+
+export async function startTrustCoinCheckout(
+  request: Request,
+  user: User,
+  provider: Provider,
+  input: { coinType: TrustCoinType; amount: number; walletAddress: string }
+) {
+  const { amountKobo } = priceTrustCoinOrder(input.coinType, input.amount);
+  const walletAddress = input.walletAddress.trim();
+  if (walletAddress.length < 20 || walletAddress.length > 128) {
+    throw new PaymentError("Enter a valid wallet address");
+  }
+
+  const db = createAdminClient();
+  const reference = newReference("TCOIN");
+  const { data: order, error } = await db
+    .from("trust_coin_orders")
+    .insert({
+      user_id: user.id,
+      coin_type: input.coinType,
+      amount: input.amount,
+      wallet_address: walletAddress,
+      amount_kobo: amountKobo,
+      currency: "NGN",
+      payment_method: provider,
+      payment_reference: reference,
+      status: "pending",
+    })
+    .select("id")
+    .single();
+  if (error || !order) {
+    console.error("[payments] trust coin order insert failed:", error);
+    throw new PaymentError("Could not create order", 500);
+  }
+
+  try {
+    const started = await startGateway({
+      provider,
+      user,
+      amountKobo,
+      reference,
+      callbackUrl: callbackUrl(siteUrl(request), provider, "trust_coin", order.id),
+      description: `Trust Coins ${input.amount} ${input.coinType}`,
+      metadata: { kind: "trust_coin", order_id: order.id, user_id: user.id, coin_type: input.coinType },
+    });
+    if (started.providerReference !== reference) {
+      await db.from("trust_coin_orders").update({ payment_reference: started.providerReference }).eq("id", order.id);
+    }
+    return { checkoutUrl: started.checkoutUrl };
+  } catch (err) {
+    await db.from("trust_coin_orders").update({ status: "failed" }).eq("id", order.id);
+    console.error("[payments] gateway init failed:", err);
+    throw new PaymentError("Payment provider is unavailable. Please try again or use another method.", 502);
+  }
+}
+
+/** Buys Trust Coins with the user's wallet balance. Debit and order happen in one DB transaction. */
+export async function purchaseTrustCoinWithWallet(
+  user: User,
+  input: { coinType: TrustCoinType; amount: number; walletAddress: string }
+) {
+  const { amountKobo } = priceTrustCoinOrder(input.coinType, input.amount);
+  const walletAddress = input.walletAddress.trim();
+  if (walletAddress.length < 20 || walletAddress.length > 128) {
+    throw new PaymentError("Enter a valid wallet address");
+  }
+
+  const db = createAdminClient();
+  try {
+    const result = await callRpc<{ order_id: string }>(db, "purchase_trust_coin_with_wallet", {
+      p_user: user.id,
+      p_coin_type: input.coinType,
+      p_amount: input.amount,
+      p_wallet_address: walletAddress,
+      p_amount_kobo: amountKobo,
+      p_reference: newReference("TCOIN"),
+    });
+    // The order is created already paid; tell the admin queue to fulfil it.
+    await notifyTrustCoinOrderPaid(db, result.order_id);
+    return { orderId: result.order_id };
+  } catch (error) {
+    if (error instanceof PaymentError) throw error;
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("INSUFFICIENT_FUNDS")) throw new PaymentError("Insufficient wallet balance", 400);
+    throw error;
   }
 }
 

@@ -5,7 +5,7 @@ import { PaymentResult } from "@/components/payment/payment-result";
 
 export const dynamic = "force-dynamic";
 
-const KINDS: PaymentKind[] = ["deposit", "order", "purchase"];
+const KINDS: PaymentKind[] = ["deposit", "order", "purchase", "trust_coin"];
 const UUIDISH = /^[0-9a-zA-Z-]{1,64}$/;
 
 export default async function PaymentCallbackPage({

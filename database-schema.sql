@@ -20,7 +20,7 @@ create table public.profiles (
 -- Accounts table - social media accounts for sale
 create table public.accounts (
   id uuid primary key default gen_random_uuid(),
-  platform text not null check (platform in ('facebook', 'instagram', 'youtube', 'tiktok', 'twitter', 'linkedin')),
+  platform text not null check (platform in ('facebook', 'instagram', 'youtube', 'tiktok', 'twitter', 'linkedin', 'reddit', 'hotmail', 'discord', 'plentyoffish', 'grindr', 'tinder', 'bumble', 'badoo', 'meetme', 'taimi')),
   username text not null,
   email text not null,
   password text not null,

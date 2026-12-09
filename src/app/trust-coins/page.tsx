@@ -219,7 +219,7 @@ export default function TrustCoinsPage() {
               Trust Coins
             </h1>
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Buy crypto with Naira — we send real tokens to your wallet</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Buy No face value crypto with Naira, we send tokens to your wallet</p>
         </motion.div>
 
         {/* Liquidity banner */}
@@ -232,7 +232,7 @@ export default function TrustCoinsPage() {
           <div className="absolute inset-0 bg-gradient-to-br from-amber-500/15 to-orange-600/15 rounded-xl blur-md" />
           <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-amber-500/30 dark:bg-slate-800/80 dark:border-amber-500/30 shadow-sm text-center">
             <p className="text-2xl font-extrabold text-slate-900 dark:text-white">$10M+</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Available liquidity — instant fulfilment after payment</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Instant flash fulfillment after payment</p>
           </div>
         </motion.div>
 

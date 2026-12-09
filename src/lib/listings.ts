@@ -10,6 +10,13 @@ export const PLATFORMS = [
   { id: "reddit", name: "Reddit" },
   { id: "hotmail", name: "Hotmail / Outlook" },
   { id: "discord", name: "Discord" },
+  { id: "plentyoffish", name: "Plenty of Fish" },
+  { id: "grindr", name: "Grindr" },
+  { id: "tinder", name: "Tinder" },
+  { id: "bumble", name: "Bumble" },
+  { id: "badoo", name: "Badoo" },
+  { id: "meetme", name: "MeetMe" },
+  { id: "taimi", name: "Taimi" },
 ] as const;
 
 export type PlatformId = (typeof PLATFORMS)[number]["id"];

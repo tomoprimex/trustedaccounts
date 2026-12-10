@@ -26,12 +26,12 @@ const COIN_META: Record<TrustCoinType, { label: string; network: string; bulkOnl
 };
 
 const STATUS_STYLE: Record<string, string> = {
-  pending: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
-  paid: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
-  processing: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400",
-  completed: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
-  failed: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
-  cancelled: "bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300",
+  pending: "bg-amber-100 text-amber-700",
+  paid: "bg-blue-100 text-blue-700",
+  processing: "bg-purple-100 text-purple-700",
+  completed: "bg-green-100 text-green-700",
+  failed: "bg-red-100 text-red-700",
+  cancelled: "bg-slate-100 text-slate-600",
 };
 
 export default function TrustCoinsPage() {
@@ -215,11 +215,11 @@ export default function TrustCoinsPage() {
             <div className="p-1.5 bg-gradient-to-br from-amber-500 to-orange-600 rounded-lg">
               <Coins size={14} className="text-white" />
             </div>
-            <h1 className="text-xl font-bold bg-gradient-to-r from-blue-600 to-blue-600 bg-clip-text text-transparent dark:from-blue-400 dark:to-blue-500">
+            <h1 className="text-xl font-bold bg-gradient-to-r from-blue-600 to-blue-500 bg-clip-text text-transparent">
               Trust Coins
             </h1>
           </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Buy No face value crypto with Naira, we send tokens to your wallet</p>
+          <p className="text-xs text-slate-500">Buy No face value crypto with Naira, we send tokens to your wallet</p>
         </motion.div>
 
         {/* Liquidity banner */}
@@ -230,9 +230,9 @@ export default function TrustCoinsPage() {
           className="relative"
         >
           <div className="absolute inset-0 bg-gradient-to-br from-amber-500/15 to-orange-600/15 rounded-xl blur-md" />
-          <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-amber-500/30 dark:bg-slate-800/80 dark:border-amber-500/30 shadow-sm text-center">
-            <p className="text-2xl font-extrabold text-slate-900 dark:text-white">$10M+</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Instant flash fulfillment after payment</p>
+          <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-amber-500/30 shadow-sm text-center">
+            <p className="text-2xl font-extrabold text-slate-900">$10M+</p>
+            <p className="text-xs text-slate-500">Instant flash fulfillment after payment</p>
           </div>
         </motion.div>
 
@@ -243,16 +243,16 @@ export default function TrustCoinsPage() {
           transition={{ delay: 0.1 }}
           className="relative"
         >
-          <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md dark:from-blue-500/10 dark:to-blue-600/10" />
-          <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-blue-600/20 dark:bg-slate-800/80 dark:border-blue-500/30 shadow-sm space-y-3">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+          <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md" />
+          <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-blue-600/20 shadow-sm space-y-3">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Sparkles size={14} className="text-amber-500" />
               Buy Trust Coins
             </h2>
 
             {/* Coin selector */}
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Coin</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">Coin</label>
               <div className="grid grid-cols-4 gap-2">
                 {TRUST_COIN_TYPES.map((coin) => (
                   <button
@@ -261,15 +261,15 @@ export default function TrustCoinsPage() {
                     onClick={() => { setCoinType(coin); setAmount(""); }}
                     className={`px-2 py-2.5 rounded-lg border-2 text-xs font-bold transition-all ${
                       coinType === coin
-                        ? "border-amber-500 bg-amber-50 text-amber-700 dark:border-amber-400 dark:bg-amber-900/30 dark:text-amber-300"
-                        : "border-slate-200 text-slate-600 hover:border-amber-500/50 dark:border-slate-700 dark:text-slate-300"
+                        ? "border-amber-500 bg-amber-50 text-amber-700"
+                        : "border-slate-200 text-slate-600 hover:border-amber-500/50"
                     }`}
                   >
                     {coin}
                   </button>
                 ))}
               </div>
-              <p className="mt-1.5 text-[10px] text-slate-400 dark:text-slate-500">
+              <p className="mt-1.5 text-[10px] text-slate-400">
                 {COIN_META[coinType].label} · {COIN_META[coinType].network}
                 {COIN_META[coinType].bulkOnly && ` · Bulk only (min ${MAJOR_COIN_MIN_UNITS})`}
               </p>
@@ -277,7 +277,7 @@ export default function TrustCoinsPage() {
 
             {/* Destination wallet */}
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
                 Destination Wallet Address
               </label>
               <div className="relative">
@@ -287,14 +287,14 @@ export default function TrustCoinsPage() {
                   value={walletAddress}
                   onChange={(e) => setWalletAddress(e.target.value)}
                   placeholder="Solana wallet address"
-                  className="w-full pl-9 pr-3 py-2.5 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all dark:bg-slate-700/50 dark:text-white dark:border-blue-500/30 dark:placeholder:text-slate-500"
+                  className="w-full pl-9 pr-3 py-2.5 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
                 />
               </div>
             </div>
 
             {/* Amount */}
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">
                 Amount ({coinType})
               </label>
               <input
@@ -304,20 +304,20 @@ export default function TrustCoinsPage() {
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder={coinType === "BTC" || coinType === "ETH" ? `Min ${MAJOR_COIN_MIN_UNITS}` : "e.g. 100"}
-                className="w-full px-3 py-2.5 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all dark:bg-slate-700/50 dark:text-white dark:border-blue-500/30 dark:placeholder:text-slate-500"
+                className="w-full px-3 py-2.5 bg-white/50 backdrop-blur border-2 border-blue-600/20 rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-600/20 focus:border-blue-600 transition-all"
               />
               {priceError && <p className="mt-1 text-[10px] text-red-500">{priceError}</p>}
             </div>
 
             {/* Payment amount */}
-            <div className="bg-slate-50 dark:bg-slate-900/40 rounded-lg p-3 border border-slate-200 dark:border-slate-700">
+            <div className="bg-slate-50 rounded-lg p-3 border border-slate-200">
               <div className="flex justify-between items-center">
-                <span className="text-xs text-slate-500 dark:text-slate-400">You pay</span>
-                <span className="text-lg font-extrabold text-slate-900 dark:text-white">
+                <span className="text-xs text-slate-500">You pay</span>
+                <span className="text-lg font-extrabold text-slate-900">
                   {price ? `₦${price.naira.toLocaleString()}` : "—"}
                 </span>
               </div>
-              <p className="mt-0.5 text-[10px] text-slate-400 dark:text-slate-500 text-right">
+              <p className="mt-0.5 text-[10px] text-slate-400 text-right">
                 {amount && Number(amount) > 0
                   ? `₦${unitPrice.toLocaleString()} per ${coinType}${(coinType === "BTC" || coinType === "ETH") ? " (bulk)" : ""}`
                   : "Price calculated automatically"}
@@ -338,7 +338,7 @@ export default function TrustCoinsPage() {
                 : `Pay with Wallet${walletBalance > 0 ? ` · ₦${(walletBalance / 100).toLocaleString()}` : ""}`}
             </button>
             {walletBalance > 0 && price && walletBalance < price.amountKobo && (
-              <p className="text-[10px] text-amber-600 dark:text-amber-400 -mt-1 text-center">
+              <p className="text-[10px] text-amber-600 -mt-1 text-center">
                 Balance ₦{(walletBalance / 100).toLocaleString()} — need ₦{price.naira.toLocaleString()}
               </p>
             )}
@@ -362,7 +362,7 @@ export default function TrustCoinsPage() {
                 {paying === "paystack" ? "Redirecting…" : "Pay with Paystack"}
               </motion.button>
             </div>
-            <p className="text-[10px] text-slate-400 dark:text-slate-500 text-center">
+            <p className="text-[10px] text-slate-400 text-center">
               After payment we send the real tokens to your wallet — usually within minutes.
             </p>
           </div>
@@ -376,25 +376,25 @@ export default function TrustCoinsPage() {
             transition={{ delay: 0.15 }}
             className="relative"
           >
-            <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md dark:from-blue-500/10 dark:to-blue-600/10" />
-            <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-blue-600/20 dark:bg-slate-800/80 dark:border-blue-500/30 shadow-sm">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white mb-3 flex items-center gap-2">
-                <Clock size={14} className="text-blue-600 dark:text-blue-400" />
+            <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 to-blue-600/10 rounded-xl blur-md" />
+            <div className="relative bg-white/80 backdrop-blur-xl rounded-xl p-4 border-2 border-blue-600/20 shadow-sm">
+              <h2 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
+                <Clock size={14} className="text-blue-600" />
                 Recent Orders
               </h2>
               <div className="space-y-2">
                 {orders.map((order) => (
                   <div
                     key={order.id}
-                    className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700"
+                    className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-slate-50 border border-slate-200"
                   >
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      <p className="text-xs font-bold text-slate-800">
                         {Number(order.amount)} {order.coin_type}
                       </p>
                       <button
                         onClick={() => copyAddress(order.wallet_address)}
-                        className="text-[10px] text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 flex items-center gap-1"
+                        className="text-[10px] text-slate-400 hover:text-blue-600 flex items-center gap-1"
                         title={order.wallet_address}
                       >
                         {order.wallet_address.slice(0, 10)}…{order.wallet_address.slice(-6)}

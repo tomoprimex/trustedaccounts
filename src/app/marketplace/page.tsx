@@ -8,6 +8,8 @@ import {
   ArrowRight,
   BadgeCheck,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   EyeOff,
   Flame,
@@ -86,6 +88,27 @@ export default function MarketplacePage() {
   const [sort, setSort] = useState("featured");
   const [checkout, setCheckout] = useState<MarketListing | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
+  const platformRowRef = useRef<HTMLDivElement>(null);
+  const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
+
+  const updateScrollEdges = () => {
+    const el = platformRowRef.current;
+    if (!el) return;
+    setScrollEdges({
+      left: el.scrollLeft > 2,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2,
+    });
+  };
+
+  const scrollPlatforms = (dir: 1 | -1) => {
+    platformRowRef.current?.scrollBy({ left: dir * 340, behavior: "smooth" });
+  };
+
+  useEffect(() => {
+    updateScrollEdges();
+    window.addEventListener("resize", updateScrollEdges);
+    return () => window.removeEventListener("resize", updateScrollEdges);
+  }, [listings.length]);
 
   useEffect(() => {
     let cancelled = false;
@@ -190,7 +213,7 @@ export default function MarketplacePage() {
               aria-selected={mode === m}
               onClick={() => setMode(m)}
               className={`inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition ${
-                mode === m ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
+                mode === m ? "bg-ink-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
               }`}
             >
               {m === "buy" ? <ShoppingBag size={16} /> : <Tag size={16} />}
@@ -205,18 +228,42 @@ export default function MarketplacePage() {
             <section className="app-surface space-y-4 p-4 sm:p-5">
               <div>
                 <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Platform</p>
-                <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
-                  <PlatformChip active={platform === "all"} onClick={() => setPlatform("all")} label="All" count={listings.length} />
-                  {PLATFORMS.map((p) => (
-                    <PlatformChip
-                      key={p.id}
-                      active={platform === p.id}
-                      onClick={() => setPlatform(p.id)}
-                      label={p.name}
-                      count={platformCounts[p.id] ?? 0}
-                      logo={<PlatformLogo platform={p.id} size="sm" className="!h-6 !w-6 !rounded-md" />}
-                    />
-                  ))}
+                <div className="relative">
+                  <div
+                    ref={platformRowRef}
+                    onScroll={updateScrollEdges}
+                    className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] scroll-smooth"
+                  >
+                    <PlatformChip active={platform === "all"} onClick={() => setPlatform("all")} label="All" count={listings.length} />
+                    {PLATFORMS.map((p) => (
+                      <PlatformChip
+                        key={p.id}
+                        active={platform === p.id}
+                        onClick={() => setPlatform(p.id)}
+                        label={p.name}
+                        count={platformCounts[p.id] ?? 0}
+                        logo={<PlatformLogo platform={p.id} size="sm" className="!h-6 !w-6 !rounded-md" />}
+                      />
+                    ))}
+                  </div>
+                  {scrollEdges.left && (
+                    <button
+                      onClick={() => scrollPlatforms(-1)}
+                      aria-label="Scroll platforms left"
+                      className="absolute left-0 top-1/2 z-10 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-md transition hover:bg-slate-50 hover:text-slate-900"
+                    >
+                      <ChevronLeft size={16} strokeWidth={2.5} />
+                    </button>
+                  )}
+                  {scrollEdges.right && (
+                    <button
+                      onClick={() => scrollPlatforms(1)}
+                      aria-label="Scroll platforms right"
+                      className="absolute right-0 top-1/2 z-10 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-md transition hover:bg-slate-50 hover:text-slate-900"
+                    >
+                      <ChevronRight size={16} strokeWidth={2.5} />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -269,7 +316,7 @@ export default function MarketplacePage() {
                 text="Try a different platform or widen your filters. New accounts are added every day."
                 action={
                   activeFilters > 0 ? (
-                    <button onClick={clearFilters} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800">
+                    <button onClick={clearFilters} className="rounded-xl bg-ink-900 px-4 py-2 text-xs font-semibold text-white hover:bg-ink-800">
                       Clear filters
                     </button>
                   ) : null
@@ -316,7 +363,7 @@ function PlatformChip({ active, onClick, label, count, logo }: { active: boolean
       onClick={onClick}
       aria-pressed={active}
       className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-        active ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+        active ? "border-ink-900 bg-ink-900 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
       }`}
     >
       {logo}
